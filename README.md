@@ -1,172 +1,133 @@
-**Equipe:**
-- Jonathan Duarte Uchoa
-- Samuel Augusto de Abreu
+# Simulador de Alocação de Memória com Huge Pages
 
-## Núcleo em C17
+Trabalho de laboratório de Sistemas Operacionais. Este projeto porta para
+C17/Linux o [simulador C++23 do Trabalho 02](https://github.com/Dev-Sams1012/SO-Trabalho-02-Alocacao-de-Memoria),
+mantém First, Best, Worst e Next Fit e acrescenta uma arena real respaldada por
+páginas convencionais ou HugeTLB de 2 MiB. A CLI executa comandos, a TUI permite
+inspecionar roteiros passo a passo e o benchmark mede a mesma carga nos dois
+backends.
 
-Esta etapa implementa inicialização, alocação (First, Best, Worst e Next Fit),
-liberação por ID ou endereço, coalescência, estatísticas e desfragmentação
-INIT, END e OPT. Os metadados ficam separados dos dados. Blocos lógicos têm
-offsets e tamanhos em bytes e referenciam uma arena de memória virtual Linux.
+**Equipe:** Jonathan Duarte Uchoa e Samuel Augusto de Abreu.
 
-### Compilar e testar
+## Compilar e testar
 
-Em Linux, com GCC, CMake 3.20 ou superior e uma ferramenta de build (por
-exemplo, GNU Make), execute na raiz do repositório:
+Requisitos: Linux, compilador C17, CMake 3.20 ou superior e ferramenta de build
+como Make. A TUI usa um terminal ANSI e não depende de biblioteca gráfica.
+Python 3 é opcional para os testes da TUI em pseudoterminal.
 
 ```sh
 cmake -S . -B build -DCMAKE_C_COMPILER=gcc
-cmake --build build
+cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-A suíte confere invariantes, casos dos roteiros do simulador C++ e falhas
-simuladas de alocação de recursos. Para compilar com os sanitizadores de
-memória e de comportamento indefinido, use um diretório separado:
+`BUILD_TUI` é `ON` por padrão. Para uma build otimizada ou para excluir
+somente a interface visual:
+
+```sh
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DBUILD_TUI=ON
+cmake --build build-release --parallel
+
+cmake -S . -B build-sem-tui -DBUILD_TUI=OFF
+cmake --build build-sem-tui --parallel
+ctest --test-dir build-sem-tui --output-on-failure
+```
+
+Para verificar memória e comportamento indefinido:
 
 ```sh
 cmake -S . -B build-san -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=Debug \
   -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie" \
   -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined -no-pie"
-cmake --build build-san
+cmake --build build-san --parallel
 ctest --test-dir build-san --output-on-failure
 ```
 
-O alvo `core` oferece a API do gerenciador em
-[`core/include/gerenciador_memoria.h`](core/include/gerenciador_memoria.h).
-As estratégias usam o estado somente para leitura. Chame
-`resultado_alocacao_limpar` depois de usar o resultado de uma alocação e
-`memoria_destruir` ao terminar de usar o gerenciador.
-
-## Arena Linux e acesso aos dados
-
-- `memoria_init(memoria, tamanho)` usa páginas convencionais. A arena é
-  anônima, privada, de leitura e escrita. `MADV_NOHUGEPAGE` é aplicado antes
-  do primeiro acesso. Uma falha em `madvise` é devolvida ao chamador.
-- `memoria_init_com_backend(memoria, tamanho, ARENA_HUGETLB_2MB, &diag)`
-  solicita páginas HugeTLB explícitas de 2 MiB. Se a chamada falhar,
-  `DiagnosticoArena` informa a etapa e o `errno`. O backend solicitado
-  permanece explícito em toda inicialização.
-- `memoria_info_arena` informa capacidade lógica, comprimento mapeado,
-  backend e tamanho da página solicitado. Uma capacidade lógica de 100
-  bytes continua oferecendo 100 bytes mesmo que o mapeamento seja de 4 KiB
-  ou 2 MiB. A arena é liberada com o comprimento mapeado.
-- A reinicialização prepara uma nova arena e os metadados antes de liberar
-  a arena anterior. Isso pode manter dois mapeamentos simultâneos. Falhas
-  na preparação preservam layout, IDs, cursor e conteúdo anteriores.
-- `memoria_escrever` e `memoria_ler` copiam bytes por ID e offset relativo.
-  O intervalo deve estar inteiro no bloco alocado. Uma cópia de tamanho zero
-  permite buffer nulo e offset igual ao tamanho. O acesso é feito por cópia,
-  sem expor ponteiros emprestados para os dados. Após `free`, o ID deixa de
-  dar acesso aos dados. O intervalo lógico volta ao simulador e o
-  mapeamento permanece ativo. Um novo bloco pode receber bytes já usados no
-  intervalo, então escreva seu conteúdo antes de depender desses valores.
-
-A API `memoria_defrag` mantém IDs, tamanhos e ordem relativa. INIT coloca o
-espaço livre no início, END no fim, e OPT minimiza a soma dos tamanhos dos blocos
-movidos, com desempate pelo maior ponto de divisão. O planejamento reserva todos
-os recursos antes de modificar os dados. Em seguida, `memmove` desloca o
-prefixo à esquerda em ordem crescente e o sufixo à direita em ordem decrescente,
-preservando as origens ainda não copiadas. Ao finalizar, o cursor do Next Fit
-volta a zero. Libere os IDs do resultado com
-`resultado_desfragmentacao_limpar`.
-
-### Verificar HugeTLB e executar os testes
-
-Confira a reserva de páginas de 2 MiB e execute os testes específicos:
-
-```sh
-grep -E 'HugePages_|Hugepagesize|Hugetlb' /proc/meminfo
-cat /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages
-cat /sys/kernel/mm/hugepages/hugepages-2048kB/free_hugepages
-ctest --test-dir build -V -R 'arena|defrag'
-```
-
-O teste `arena_hugetlb_real` tenta mapear, tocar e liberar HugeTLB de 2 MiB.
-Em caso de indisponibilidade do pool ou de permissão, aparece como
-`Skipped`, com o diagnóstico do sistema. Na instância usada para este PR,
-o pool estava vazio e `mmap` retornou `ENOMEM`. O teste normal e o teste
-de falhas injetadas rodam sem reserva HugeTLB. A reserva e a permissão
-para usar o pool devem ser preparadas em um host habilitado.
-
-`memoria_inspecionar_arena` consulta a VMA correspondente em
-`/proc/self/smaps`. A máscara de campos indica quais valores foram
-observados, incluindo as flags `ht` (HugeTLB) e `nh` (sem THP), os
-tamanhos de página do kernel e da MMU e a contabilização de páginas
-grandes. A ausência de um campo ou de acesso ao arquivo significa que
-essa evidência está indisponível. O estado global do pool, por si só,
-não comprova como a arena do processo foi mapeada.
-
-## Interface de linha de comando
-
-O build gera `build/cli/simulador_cli`. O backend normal é o padrão:
+## CLI
 
 ```sh
 ./build/cli/simulador_cli
-./build/cli/simulador_cli --normal scripts/exemplo-enunciado.cmd
-./build/cli/simulador_cli --huge scripts/exemplo-enunciado.cmd
-printf 'init 100\narena\nstats\n' | ./build/cli/simulador_cli --normal
+./build/cli/simulador_cli --normal scripts/apresentacao.cmd
+./build/cli/simulador_cli --huge scripts/apresentacao.cmd
+printf 'init 64\narena\nstats\n' | ./build/cli/simulador_cli --normal
 ```
 
-Passe no máximo um backend e um caminho de roteiro. Use `--` antes de um
-caminho que começa por hífen. Sem caminho, a entrada é `stdin` e o prompt
-vai para `stderr`. Com um caminho, o programa ecoa cada comando na saída.
+Sem caminho, o programa lê de `stdin` e escreve o prompt em `stderr`. Com
+um caminho, ecoa os comandos na saída. O backend padrão é normal. Use `--`
+antes de um caminho que começa por hífen.
 
 | Comando | Operação |
 |---|---|
-| `init <tamanho>` | Inicializa ou substitui a arena com a capacidade lógica informada e o backend escolhido na chamada da CLI. |
-| `alloc <tamanho> <first\|best\|worst\|next>` | Aloca no início do buraco selecionado. |
-| `freeid <id>` | Libera o bloco pelo ID. |
-| `freeaddr <endereço>` | Libera o bloco pelo offset inicial exato. |
-| `defrag <init\|end\|opt>` | Compacta a memória e informa os blocos e bytes movidos. |
-| `show` | Exibe mapa e estatísticas lógicas. |
-| `stats` | Exibe tamanho, ocupado, livre, número de buracos, maior buraco e percentual de uso. Antes de `init`, todas as métricas são zero. |
-| `arena` | Exibe backend, capacidade lógica, comprimento mapeado, granularidade e campos observados no `smaps`. |
-| `blocos <índice>` | Exibe até 32 blocos, a partir do índice indicado no layout atual, começando em zero. |
-| `exit`, `quit`, `sair` | Encerra a CLI. EOF também encerra. |
+| `init <tamanho>` | Cria uma arena com a capacidade lógica em bytes. |
+| `alloc <tamanho> <first\|best\|worst\|next>` | Aloca no início do buraco escolhido. |
+| `freeid <id>` ou `freeaddr <endereço>` | Libera pelo ID ou offset inicial e une os buracos adjacentes. |
+| `defrag <init\|end\|opt>` | Compacta os blocos e informa o custo em bytes movidos. |
+| `show` e `stats` | Mostram o mapa e as estatísticas lógicas. Antes de `init`, as estatísticas são zero. |
+| `arena` | Exibe a configuração da arena e os campos observados na VMA. |
+| `blocos <índice>` | Lista até 32 blocos, a partir de um índice começando em zero. |
+| `exit`, `quit` ou `sair` | Encerra a CLI. EOF também encerra. |
 
-Palavras reservadas aceitam maiúsculas e minúsculas. Linhas vazias e linhas
-cujo primeiro caractere não branco é `#` são ignoradas. O leitor aceita CRLF,
-BOM UTF-8 na primeira linha e linhas longas. Os números são decimais sem sinal.
-Tamanhos devem ser positivos. Erros de sintaxe e de domínio aparecem na saída
-e o restante do roteiro continua, como na CLI original. Argumentos inválidos
-da CLI e falhas de abertura ou leitura do roteiro produzem status não zero.
-Quando falta HugeTLB, `init` informa o erro do Linux, mantém o estado anterior
-e a sessão pode continuar com o backend solicitado.
+Palavras reservadas aceitam maiúsculas e minúsculas. O leitor aceita linhas
+longas, CRLF e BOM UTF-8 na primeira linha. Linhas vazias e comentários
+inteiros iniciados por `#` são ignorados. Os números são decimais sem sinal.
+A CLI imprime erros de sintaxe e domínio e continua na próxima linha.
+Argumentos inválidos da CLI ou falhas de entrada/saída retornam status não
+zero. Em arenas de até 256 bytes, `show` exibe um caractere por byte. Acima
+disso, apresenta um resumo e indica como paginar com `blocos <índice>`.
 
-Em arenas de até **256 bytes**, `show` conserva o mapa original com um
-caractere por byte. Acima desse limite, exibe um resumo de até 32 blocos,
-incluindo IDs, offsets e tamanhos. Siga a indicação `blocos <índice>` para ver
-as páginas seguintes. Os índices representam a ordem do layout no simulador.
-
-Os roteiros em `scripts/` foram copiados do Trabalho 02. Para verificar a
-CLI, o parser e o executor, rode:
+## TUI
 
 ```sh
-ctest --test-dir build --output-on-failure -R 'cli_|comandos_'
+./build/app/simulador_tui --normal scripts/apresentacao.cmd
+./build/app/simulador_tui --huge --intervalo-ms 800 scripts/apresentacao.cmd
 ```
 
-O teste da CLI aceita a falha explícita de HugeTLB em um host sem pool. O
-teste separado `arena_hugetlb_real` é pulado nesse caso.
+O caminho é opcional. A tecla `o` abre outro roteiro dentro da TUI. Use um
+terminal ANSI com pelo menos 80 colunas e 24 linhas para a demonstração.
+`NO_COLOR=1` desabilita as cores e preserva os símbolos. O intervalo padrão
+é 500 ms.
 
-## Benchmark de páginas convencionais e HugeTLB
+| Tecla | Ação |
+|---|---|
+| `l` ou seta direita, `h` ou seta esquerda | Avança ou volta e pausa a reprodução. |
+| `p` ou espaço | Reproduz ou pausa. A reprodução para no último passo. |
+| `r` | Reinicia no passo zero e mantém roteiro e backend. |
+| `o` | Pede o caminho de outro roteiro. Enter carrega e Esc cancela. |
+| `v`, `[` e `]` | Alterna a tabela atual/anterior e navega pelas páginas. |
+| `?` | Mostra ou oculta a ajuda. |
+| `q` ou Ctrl+D | Encerra. |
 
-Compile em Release para medir desempenho:
+O roteiro inteiro é validado antes de substituir a sessão. A TUI exibe
+mapa e estatísticas continuamente, então `show` e `stats` não contam passos.
+Uma falha de domínio conta como passo e preserva a memória. Falhas de
+infraestrutura, como falta de Huge Pages, pausam sem consumir o passo.
+Voltar reexecuta o prefixo do roteiro num gerenciador candidato e publica o
+resultado apenas se o replay for bem-sucedido.
+
+## Benchmark e Huge Pages
 
 ```sh
-cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc
-cmake --build build-release --parallel
+./build-release/benchmark/simulador_benchmark --normal --size-mib 2 --repetitions 2 --passes 4
 ./build-release/benchmark/simulador_benchmark --comparar
 ```
 
-O padrão é uma arena de 256 MiB, ambos os padrões de acesso, 7 repetições,
-64 passadas por amostra e semente 42. O executável usa o gerenciador e o
-First Fit para obter o bloco. A comparação só é exibida após validar o
-mapeamento e a equivalência da carga nos dois modos.
+A configuração comparativa padrão usa uma arena de 256 MiB, ambos os padrões,
+7 amostras, 64 passadas e semente 42. Ela exige **128 páginas HugeTLB livres de
+2 MiB**. O modo normal usa páginas-base com THP desabilitado. O diagnóstico
+da arena distingue capacidade lógica, comprimento mapeado e evidência em
+`smaps`. Não há fallback de HugeTLB para páginas convencionais. O retorno por
+replay e a reinicialização podem exigir reservas adicionais temporárias.
 
-Use `--normal` ou `--huge` para rodar uma condição isolada e `--ajuda` para
-ver as opções. Consulte a [metodologia de benchmark](docs/benchmark.md)
-para ajustar a carga, interpretar os resultados e preparar o pool HugeTLB em
-Linux. Com o pool vazio, a tentativa HugeTLB produz diagnóstico explícito.
-Nesse caso ainda é possível medir o modo normal, e a comparação sai com
-status 3.
+Em um host sem pool HugeTLB, o modo normal continua funcionando e a
+comparação incompleta retorna status 3. Veja como verificar o mapeamento,
+reservar e restaurar o pool manualmente e interpretar as métricas na
+[metodologia de benchmark](docs/benchmark.md).
+
+## Estrutura e apresentação
+
+- `core/`, `alocadores/` e `arena/` implementam operações sobre blocos, seleção de buracos e mapeamentos Linux.
+- `io/` e `simulacao/` reúnem parser, leitor, executor e sessão.
+- `cli/`, `app/` e `benchmark/` geram os três executáveis.
+- `tests/` cobre os módulos e fluxos integrados. `scripts/` contém os roteiros do Trabalho 02 e o exemplo da apresentação.
+
+Veja a [arquitetura](docs/arquitetura.md) e o [roteiro de apresentação](docs/apresentacao.md).

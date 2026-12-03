@@ -23,6 +23,11 @@ add_subdirectory(cli)
 
 add_subdirectory(benchmark)
 
+option(BUILD_TUI "Compila a interface visual de terminal" ON)
+if(BUILD_TUI)
+  add_subdirectory(app)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)
