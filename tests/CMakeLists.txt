@@ -25,3 +25,19 @@ add_executable(teste_defrag teste_defrag.c)
 target_include_directories(teste_defrag PRIVATE ../core/src)
 target_link_libraries(teste_defrag PRIVATE core)
 add_test(NAME memoria_defrag COMMAND teste_defrag)
+
+add_executable(teste_comandos teste_comandos.c)
+target_link_libraries(teste_comandos PRIVATE simulacao)
+add_test(NAME comandos_parser COMMAND teste_comandos parser)
+add_test(NAME comandos_executor COMMAND teste_comandos executor)
+
+foreach(caso IN ITEMS entrada lote formato arquivo backend)
+  add_test(NAME cli_${caso}
+    COMMAND ${CMAKE_COMMAND}
+      -DCLI=$<TARGET_FILE:simulador_cli>
+      -DROTEIROS=${PROJECT_SOURCE_DIR}/scripts
+      -DTRABALHO=${CMAKE_CURRENT_BINARY_DIR}
+      -DCASO=${caso}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/verificar_cli.cmake
+  )
+endforeach()

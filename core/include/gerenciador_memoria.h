@@ -24,10 +24,6 @@ typedef struct {
     size_t quantidade_examinados;
 } ResultadoAlocacao;
 
-typedef enum {
-    DEFRAG_INIT, DEFRAG_END, DEFRAG_OPT
-} OpcaoDefrag;
-
 typedef struct {
     size_t blocos_movidos;
     size_t memoria_deslocada;
