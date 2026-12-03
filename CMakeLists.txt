@@ -17,6 +17,10 @@ add_subdirectory(arena)
 add_subdirectory(alocadores)
 add_subdirectory(core)
 
+add_subdirectory(io)
+add_subdirectory(simulacao)
+add_subdirectory(cli)
+
 include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)

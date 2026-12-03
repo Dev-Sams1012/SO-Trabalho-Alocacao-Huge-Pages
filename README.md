@@ -96,3 +96,55 @@ tamanhos de página do kernel e da MMU e a contabilização de páginas
 grandes. A ausência de um campo ou de acesso ao arquivo significa que
 essa evidência está indisponível. O estado global do pool, por si só,
 não comprova como a arena do processo foi mapeada.
+
+## Interface de linha de comando
+
+O build gera `build/cli/simulador_cli`. O backend normal é o padrão:
+
+```sh
+./build/cli/simulador_cli
+./build/cli/simulador_cli --normal scripts/exemplo-enunciado.cmd
+./build/cli/simulador_cli --huge scripts/exemplo-enunciado.cmd
+printf 'init 100\narena\nstats\n' | ./build/cli/simulador_cli --normal
+```
+
+Passe no máximo um backend e um caminho de roteiro. Use `--` antes de um
+caminho que começa por hífen. Sem caminho, a entrada é `stdin` e o prompt
+vai para `stderr`. Com um caminho, o programa ecoa cada comando na saída.
+
+| Comando | Operação |
+|---|---|
+| `init <tamanho>` | Inicializa ou substitui a arena com a capacidade lógica informada e o backend escolhido na chamada da CLI. |
+| `alloc <tamanho> <first\|best\|worst\|next>` | Aloca no início do buraco selecionado. |
+| `freeid <id>` | Libera o bloco pelo ID. |
+| `freeaddr <endereço>` | Libera o bloco pelo offset inicial exato. |
+| `defrag <init\|end\|opt>` | Compacta a memória e informa os blocos e bytes movidos. |
+| `show` | Exibe mapa e estatísticas lógicas. |
+| `stats` | Exibe tamanho, ocupado, livre, número de buracos, maior buraco e percentual de uso. Antes de `init`, todas as métricas são zero. |
+| `arena` | Exibe backend, capacidade lógica, comprimento mapeado, granularidade e campos observados no `smaps`. |
+| `blocos <índice>` | Exibe até 32 blocos, a partir do índice indicado no layout atual, começando em zero. |
+| `exit`, `quit`, `sair` | Encerra a CLI. EOF também encerra. |
+
+Palavras reservadas aceitam maiúsculas e minúsculas. Linhas vazias e linhas
+cujo primeiro caractere não branco é `#` são ignoradas. O leitor aceita CRLF,
+BOM UTF-8 na primeira linha e linhas longas. Os números são decimais sem sinal.
+Tamanhos devem ser positivos. Erros de sintaxe e de domínio aparecem na saída
+e o restante do roteiro continua, como na CLI original. Argumentos inválidos
+da CLI e falhas de abertura ou leitura do roteiro produzem status não zero.
+Quando falta HugeTLB, `init` informa o erro do Linux, mantém o estado anterior
+e a sessão pode continuar com o backend solicitado.
+
+Em arenas de até **256 bytes**, `show` conserva o mapa original com um
+caractere por byte. Acima desse limite, exibe um resumo de até 32 blocos,
+incluindo IDs, offsets e tamanhos. Siga a indicação `blocos <índice>` para ver
+as páginas seguintes. Os índices representam a ordem do layout no simulador.
+
+Os roteiros em `scripts/` foram copiados do Trabalho 02. Para verificar a
+CLI, o parser e o executor, rode:
+
+```sh
+ctest --test-dir build --output-on-failure -R 'cli_|comandos_'
+```
+
+O teste da CLI aceita a falha explícita de HugeTLB em um host sem pool. O
+teste separado `arena_hugetlb_real` é pulado nesse caso.

@@ -24,6 +24,10 @@ typedef enum {
 } FitAlg;
 
 typedef enum {
+    DEFRAG_INIT, DEFRAG_END, DEFRAG_OPT
+} OpcaoDefrag;
+
+typedef enum {
     MEM_OK,
     MEM_NAO_INICIALIZADA,
     MEM_TAMANHO_INVALIDO,
