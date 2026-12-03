@@ -1,0 +1,12 @@
+add_executable(teste_memoria teste_memoria.c)
+target_link_libraries(teste_memoria PRIVATE core alocadores)
+foreach(caso IN ITEMS init alocacao fits nextfit liberacao)
+  add_test(NAME memoria_${caso} COMMAND teste_memoria ${caso})
+endforeach()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  add_executable(teste_recursos teste_recursos.c)
+  target_link_libraries(teste_recursos PRIVATE core)
+  target_link_options(teste_recursos PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+  add_test(NAME memoria_falha_de_recursos COMMAND teste_recursos)
+endif()
