@@ -104,13 +104,14 @@ static void teste_init(GerenciadorMemoria *memoria)
     conferir_bloco(estado, 0, 1, 0, 5);
     conferir_bloco(estado, 1, 0, 5, 15);
 
-    // O tamanho lógico não depende do tamanho de uma alocação do sistema.
-    assert(memoria_init(memoria, SIZE_MAX) == MEM_OK);
+    assert(memoria_init(memoria, SIZE_MAX) == MEM_OVERFLOW);
+    assert(memoria_estado(memoria).tamanho_total == 20);
+    assert(memoria_init(memoria, 12) == MEM_OK);
     estado = memoria_estado(memoria);
     assert(estado.quantidade_blocos == 1 && estado.proximo_id == 1);
     assert(estado.ponteiro_next_fit == 0);
-    alocar(memoria, SIZE_MAX, FIT_NEXT, 1, 0, NULL, 0);
-    estatisticas(memoria, SIZE_MAX, 0, 0, 0, 100);
+    alocar(memoria, 12, FIT_NEXT, 1, 0, NULL, 0);
+    estatisticas(memoria, 12, 0, 0, 0, 100);
 }
 
 static void teste_alocacao(GerenciadorMemoria *memoria)

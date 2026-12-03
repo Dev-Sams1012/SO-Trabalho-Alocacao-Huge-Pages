@@ -15,4 +15,16 @@ void dividir_buraco(VetorBlocos *vetor, size_t indice, size_t tamanho);
 void liberar_e_unir(VetorBlocos *vetor, size_t indice);
 EstatisticasMemoria calcular_estatisticas(EstadoMemoria estado);
 
+typedef struct {
+    VetorBlocos blocos;
+    size_t divisao;
+    size_t alocados;
+    ResultadoDesfragmentacao resultado;
+} PlanoDesfragmentacao;
+
+ErroMemoria planejar_desfragmentacao(EstadoMemoria estado, OpcaoDefrag opcao,
+                                     PlanoDesfragmentacao *plano);
+void aplicar_desfragmentacao(unsigned char *base, EstadoMemoria estado,
+                              const PlanoDesfragmentacao *plano);
+
 #endif

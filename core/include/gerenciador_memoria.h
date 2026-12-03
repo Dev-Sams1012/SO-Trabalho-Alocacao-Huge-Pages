@@ -1,6 +1,7 @@
 #ifndef GERENCIADOR_MEMORIA_H
 #define GERENCIADOR_MEMORIA_H
 
+#include "arena_info.h"
 #include "modelos_memoria.h"
 
 typedef struct GerenciadorMemoria GerenciadorMemoria;
@@ -23,12 +24,45 @@ typedef struct {
     size_t quantidade_examinados;
 } ResultadoAlocacao;
 
+typedef enum {
+    DEFRAG_INIT, DEFRAG_END, DEFRAG_OPT
+} OpcaoDefrag;
+
+typedef struct {
+    size_t blocos_movidos;
+    size_t memoria_deslocada;
+    // IDs na ordem original dos blocos. O resultado é dono do vetor.
+    size_t *ids_movidos;
+} ResultadoDesfragmentacao;
+
 // criar retorna NULL se não houver recursos. As operações exigem um gerenciador
 // válido. destruir aceita NULL.
 GerenciadorMemoria *memoria_criar(void);
 void memoria_destruir(GerenciadorMemoria *memoria);
 
+// memoria_init usa o backend normal. A troca pode manter duas arenas abertas
+// durante a preparação. Em caso de falha preserva o estado e os dados.
 ErroMemoria memoria_init(GerenciadorMemoria *memoria, size_t tamanho);
+ErroMemoria memoria_init_com_backend(GerenciadorMemoria *memoria, size_t tamanho,
+                                    BackendArena backend,
+                                    DiagnosticoArena *diagnostico);
+ErroMemoria memoria_info_arena(const GerenciadorMemoria *memoria, InfoArena *info);
+ErroMemoria memoria_inspecionar_arena(const GerenciadorMemoria *memoria,
+                                     EvidenciaArena *evidencia);
+
+// Copiam somente o intervalo solicitado, relativo ao início do bloco.
+// Uma operação de tamanho zero permite buffer nulo e offset igual ao tamanho.
+ErroMemoria memoria_ler(const GerenciadorMemoria *memoria, size_t id,
+                       size_t offset, void *destino, size_t quantidade);
+ErroMemoria memoria_escrever(GerenciadorMemoria *memoria, size_t id,
+                            size_t offset, const void *origem, size_t quantidade);
+
+// Inicialize resultado com {0} ou limpe-o antes de usar novamente.
+// Os offsets anteriores deixam de identificar os blocos após a compactação.
+ErroMemoria memoria_defrag(GerenciadorMemoria *memoria, OpcaoDefrag opcao,
+                           ResultadoDesfragmentacao *resultado);
+void resultado_desfragmentacao_limpar(ResultadoDesfragmentacao *resultado);
+
 // resultado deve apontar para um objeto inicializado com {0} ou já limpo.
 // Em caso de erro, resultado e estado lógico permanecem intactos.
 ErroMemoria memoria_alloc(GerenciadorMemoria *memoria, size_t tamanho,
