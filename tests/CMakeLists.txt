@@ -56,3 +56,39 @@ foreach(caso IN ITEMS normal comparacao hugetlb_real)
 endforeach()
 set_tests_properties(benchmark_hugetlb_real PROPERTIES
   SKIP_REGULAR_EXPRESSION "Comparação real pulada por HugeTLB indisponível")
+
+add_executable(teste_sessao teste_sessao.c)
+target_link_libraries(teste_sessao PRIVATE sessao)
+add_test(NAME sessao_replay
+  COMMAND teste_sessao normal ${PROJECT_SOURCE_DIR}/scripts/apresentacao.cmd)
+add_test(NAME sessao_hugetlb_real
+  COMMAND teste_sessao huge ${PROJECT_SOURCE_DIR}/scripts/apresentacao.cmd)
+set_tests_properties(sessao_hugetlb_real PROPERTIES SKIP_RETURN_CODE 77)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  add_executable(teste_replay_falha teste_replay_falha.c)
+  target_link_libraries(teste_replay_falha PRIVATE sessao)
+  target_compile_definitions(teste_replay_falha PRIVATE _GNU_SOURCE)
+  target_link_options(teste_replay_falha PRIVATE -Wl,--wrap=mmap -Wl,--wrap=munmap)
+  add_test(NAME sessao_replay_falha
+    COMMAND teste_replay_falha ${PROJECT_SOURCE_DIR}/scripts/apresentacao.cmd)
+endif()
+
+if(BUILD_TUI)
+  add_executable(teste_visual teste_visual.c)
+  target_link_libraries(teste_visual PRIVATE tui_visual)
+  add_test(NAME tui_renderizacao
+    COMMAND teste_visual ${PROJECT_SOURCE_DIR}/scripts/apresentacao.cmd)
+
+  find_package(Python3 QUIET COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME tui_pseudoterminal
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/verificar_tui.py
+              $<TARGET_FILE:simulador_tui> ${PROJECT_SOURCE_DIR}/scripts/apresentacao.cmd)
+    set_tests_properties(tui_pseudoterminal PROPERTIES TIMEOUT 25 SKIP_RETURN_CODE 77)
+    add_test(NAME tui_backend_huge
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/verificar_tui.py
+              $<TARGET_FILE:simulador_tui> ${PROJECT_SOURCE_DIR}/scripts/apresentacao.cmd huge)
+    set_tests_properties(tui_backend_huge PROPERTIES TIMEOUT 15 SKIP_RETURN_CODE 77)
+  endif()
+endif()
