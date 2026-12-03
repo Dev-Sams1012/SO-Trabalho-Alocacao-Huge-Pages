@@ -41,3 +41,18 @@ foreach(caso IN ITEMS entrada lote formato arquivo backend)
       -P ${CMAKE_CURRENT_SOURCE_DIR}/verificar_cli.cmake
   )
 endforeach()
+
+add_executable(teste_benchmark teste_benchmark.c)
+target_link_libraries(teste_benchmark PRIVATE benchmark_metodo core)
+foreach(caso IN ITEMS configuracao carga metricas)
+  add_test(NAME benchmark_${caso} COMMAND teste_benchmark ${caso})
+endforeach()
+
+foreach(caso IN ITEMS normal comparacao hugetlb_real)
+  add_test(NAME benchmark_${caso} COMMAND ${CMAKE_COMMAND}
+    -DBENCH=$<TARGET_FILE:simulador_benchmark>
+    -DCASO=${caso}
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/verificar_benchmark.cmake)
+endforeach()
+set_tests_properties(benchmark_hugetlb_real PROPERTIES
+  SKIP_REGULAR_EXPRESSION "Comparação real pulada por HugeTLB indisponível")

@@ -21,6 +21,8 @@ add_subdirectory(io)
 add_subdirectory(simulacao)
 add_subdirectory(cli)
 
+add_subdirectory(benchmark)
+
 include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)

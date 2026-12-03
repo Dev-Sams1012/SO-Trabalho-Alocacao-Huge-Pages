@@ -154,6 +154,21 @@ static const BlocoMemoria *buscar_bloco_id(const VetorBlocos *vetor, size_t id)
     return NULL;
 }
 
+ErroMemoria memoria_vista_dados(GerenciadorMemoria *memoria, size_t id,
+                               unsigned char **dados, size_t *tamanho)
+{
+    if (memoria->arena.info.capacidade_logica == 0)
+        return MEM_NAO_INICIALIZADA;
+
+    const BlocoMemoria *bloco = buscar_bloco_id(&memoria->blocos, id);
+    if (!bloco)
+        return MEM_ID_INVALIDO;
+
+    *dados = memoria->arena.base + bloco->inicio;
+    *tamanho = bloco->tamanho;
+    return MEM_OK;
+}
+
 static ErroMemoria intervalo_bloco(const GerenciadorMemoria *memoria, size_t id,
                                    size_t offset, size_t quantidade,
                                    size_t *inicio)
