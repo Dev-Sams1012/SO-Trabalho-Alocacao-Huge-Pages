@@ -2,12 +2,14 @@
 
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "alocadores.h"
+#include "arena_linux.h"
 
 struct GerenciadorMemoria {
     VetorBlocos blocos;
-    size_t tamanho_total;
+    ArenaLinux arena;
     size_t proximo_id;
     size_t ponteiro_next_fit;
 };
@@ -23,6 +25,7 @@ GerenciadorMemoria *memoria_criar(void)
 void memoria_destruir(GerenciadorMemoria *memoria)
 {
     if (memoria) {
+        (void)arena_fechar(&memoria->arena, NULL);
         free(memoria->blocos.dados);
         free(memoria);
     }
@@ -30,25 +33,57 @@ void memoria_destruir(GerenciadorMemoria *memoria)
 
 ErroMemoria memoria_init(GerenciadorMemoria *memoria, size_t tamanho)
 {
-    if (tamanho == 0)
-        return MEM_TAMANHO_INVALIDO;
+    return memoria_init_com_backend(memoria, tamanho, ARENA_NORMAL, NULL);
+}
 
-    ErroMemoria erro = reservar_blocos(&memoria->blocos, 1);
+ErroMemoria memoria_init_com_backend(GerenciadorMemoria *memoria, size_t tamanho,
+                                    BackendArena backend,
+                                    DiagnosticoArena *diagnostico)
+{
+    ArenaLinux candidata = {0};
+    ErroMemoria erro = arena_abrir(tamanho, backend, &candidata, diagnostico);
     if (erro != MEM_OK)
         return erro;
 
-    memoria->blocos.dados[0] = (BlocoMemoria){.tamanho = tamanho};
-    memoria->blocos.comprimento = 1;
-    memoria->tamanho_total = tamanho;
+    VetorBlocos blocos = {0};
+    erro = reservar_blocos(&blocos, 1);
+    if (erro == MEM_OK)
+        erro = arena_fechar(&memoria->arena, diagnostico);
+    if (erro != MEM_OK) {
+        free(blocos.dados);
+        (void)arena_fechar(&candidata, NULL);
+        return erro;
+    }
+
+    blocos.dados[0] = (BlocoMemoria){.tamanho = tamanho};
+    blocos.comprimento = 1;
+    free(memoria->blocos.dados);
+    memoria->blocos = blocos;
+    memoria->arena = candidata;
     memoria->proximo_id = 1;
     memoria->ponteiro_next_fit = 0;
     return MEM_OK;
 }
 
+ErroMemoria memoria_info_arena(const GerenciadorMemoria *memoria, InfoArena *info)
+{
+    if (memoria->arena.info.comprimento_mapeado == 0)
+        return MEM_NAO_INICIALIZADA;
+
+    *info = memoria->arena.info;
+    return MEM_OK;
+}
+
+ErroMemoria memoria_inspecionar_arena(const GerenciadorMemoria *memoria,
+                                     EvidenciaArena *evidencia)
+{
+    return arena_inspecionar(&memoria->arena, evidencia);
+}
+
 ErroMemoria memoria_alloc(GerenciadorMemoria *memoria, size_t tamanho,
                           FitAlg algoritmo, ResultadoAlocacao *resultado)
 {
-    if (memoria->tamanho_total == 0)
+    if (memoria->arena.info.capacidade_logica == 0)
         return MEM_NAO_INICIALIZADA;
     if (tamanho == 0)
         return MEM_TAMANHO_INVALIDO;
@@ -108,24 +143,106 @@ void resultado_alocacao_limpar(ResultadoAlocacao *resultado)
     *resultado = (ResultadoAlocacao){0};
 }
 
-ErroMemoria memoria_free_id(GerenciadorMemoria *memoria, size_t id)
+static const BlocoMemoria *buscar_bloco_id(const VetorBlocos *vetor, size_t id)
 {
-    if (memoria->tamanho_total == 0)
-        return MEM_NAO_INICIALIZADA;
-
-    for (size_t i = 0; i < memoria->blocos.comprimento; ++i) {
-        const BlocoMemoria *bloco = &memoria->blocos.dados[i];
-        if (bloco->esta_alocado && bloco->id == id) {
-            liberar_e_unir(&memoria->blocos, i);
-            return MEM_OK;
+    if (id != 0) {
+        for (size_t i = 0; i < vetor->comprimento; ++i) {
+            if (vetor->dados[i].id == id)
+                return &vetor->dados[i];
         }
     }
-    return MEM_ID_INVALIDO;
+    return NULL;
+}
+
+static ErroMemoria intervalo_bloco(const GerenciadorMemoria *memoria, size_t id,
+                                   size_t offset, size_t quantidade,
+                                   size_t *inicio)
+{
+    if (memoria->arena.info.capacidade_logica == 0)
+        return MEM_NAO_INICIALIZADA;
+
+    const BlocoMemoria *bloco = buscar_bloco_id(&memoria->blocos, id);
+    if (!bloco)
+        return MEM_ID_INVALIDO;
+    if (offset > bloco->tamanho || quantidade > bloco->tamanho - offset)
+        return MEM_INTERVALO_INVALIDO;
+
+    // Os blocos válidos cobrem somente a capacidade lógica. O limite acima
+    // garante que a soma do início com o offset cabe nessa capacidade.
+    *inicio = bloco->inicio + offset;
+    return MEM_OK;
+}
+
+ErroMemoria memoria_ler(const GerenciadorMemoria *memoria, size_t id,
+                       size_t offset, void *destino, size_t quantidade)
+{
+    size_t inicio;
+    ErroMemoria erro = intervalo_bloco(memoria, id, offset, quantidade, &inicio);
+    if (erro != MEM_OK || quantidade == 0)
+        return erro;
+    if (!destino)
+        return MEM_BUFFER_INVALIDO;
+
+    memcpy(destino, memoria->arena.base + inicio, quantidade);
+    return MEM_OK;
+}
+
+ErroMemoria memoria_escrever(GerenciadorMemoria *memoria, size_t id,
+                            size_t offset, const void *origem, size_t quantidade)
+{
+    size_t inicio;
+    ErroMemoria erro = intervalo_bloco(memoria, id, offset, quantidade, &inicio);
+    if (erro != MEM_OK || quantidade == 0)
+        return erro;
+    if (!origem)
+        return MEM_BUFFER_INVALIDO;
+
+    memcpy(memoria->arena.base + inicio, origem, quantidade);
+    return MEM_OK;
+}
+
+ErroMemoria memoria_defrag(GerenciadorMemoria *memoria, OpcaoDefrag opcao,
+                           ResultadoDesfragmentacao *resultado)
+{
+    EstadoMemoria estado = memoria_estado(memoria);
+    if (estado.tamanho_total == 0)
+        return MEM_NAO_INICIALIZADA;
+
+    PlanoDesfragmentacao plano = {0};
+    ErroMemoria erro = planejar_desfragmentacao(estado, opcao, &plano);
+    if (erro != MEM_OK)
+        return erro;
+
+    aplicar_desfragmentacao(memoria->arena.base, estado, &plano);
+    free(memoria->blocos.dados);
+    memoria->blocos = plano.blocos;
+    memoria->ponteiro_next_fit = 0;
+    *resultado = plano.resultado;
+    return MEM_OK;
+}
+
+void resultado_desfragmentacao_limpar(ResultadoDesfragmentacao *resultado)
+{
+    free(resultado->ids_movidos);
+    *resultado = (ResultadoDesfragmentacao){0};
+}
+
+ErroMemoria memoria_free_id(GerenciadorMemoria *memoria, size_t id)
+{
+    if (memoria->arena.info.capacidade_logica == 0)
+        return MEM_NAO_INICIALIZADA;
+
+    const BlocoMemoria *bloco = buscar_bloco_id(&memoria->blocos, id);
+    if (!bloco)
+        return MEM_ID_INVALIDO;
+
+    liberar_e_unir(&memoria->blocos, (size_t)(bloco - memoria->blocos.dados));
+    return MEM_OK;
 }
 
 ErroMemoria memoria_free_addr(GerenciadorMemoria *memoria, size_t endereco)
 {
-    if (memoria->tamanho_total == 0)
+    if (memoria->arena.info.capacidade_logica == 0)
         return MEM_NAO_INICIALIZADA;
 
     for (size_t i = 0; i < memoria->blocos.comprimento; ++i) {
@@ -143,7 +260,7 @@ EstadoMemoria memoria_estado(const GerenciadorMemoria *memoria)
     return (EstadoMemoria){
         .blocos = memoria->blocos.dados,
         .quantidade_blocos = memoria->blocos.comprimento,
-        .tamanho_total = memoria->tamanho_total,
+        .tamanho_total = memoria->arena.info.capacidade_logica,
         .proximo_id = memoria->proximo_id,
         .ponteiro_next_fit = memoria->ponteiro_next_fit,
     };

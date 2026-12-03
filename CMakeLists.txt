@@ -13,6 +13,7 @@ endif()
 add_library(modelos_memoria INTERFACE)
 target_include_directories(modelos_memoria INTERFACE core/include)
 
+add_subdirectory(arena)
 add_subdirectory(alocadores)
 add_subdirectory(core)
 
