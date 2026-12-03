@@ -53,6 +53,12 @@ ErroMemoria memoria_ler(const GerenciadorMemoria *memoria, size_t id,
 ErroMemoria memoria_escrever(GerenciadorMemoria *memoria, size_t id,
                             size_t offset, const void *origem, size_t quantidade);
 
+// Vista gravável do conteúdo de um bloco alocado, emprestada do gerenciador.
+// A vista fica inválida após init, free ou defrag bem-sucedido e após a
+// destruição do gerenciador. O chamador não libera seus bytes.
+ErroMemoria memoria_vista_dados(GerenciadorMemoria *memoria, size_t id,
+                               unsigned char **dados, size_t *tamanho);
+
 // Inicialize resultado com {0} ou limpe-o antes de usar novamente.
 // Os offsets anteriores deixam de identificar os blocos após a compactação.
 ErroMemoria memoria_defrag(GerenciadorMemoria *memoria, OpcaoDefrag opcao,

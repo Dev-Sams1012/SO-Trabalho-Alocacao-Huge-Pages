@@ -148,3 +148,25 @@ ctest --test-dir build --output-on-failure -R 'cli_|comandos_'
 
 O teste da CLI aceita a falha explícita de HugeTLB em um host sem pool. O
 teste separado `arena_hugetlb_real` é pulado nesse caso.
+
+## Benchmark de páginas convencionais e HugeTLB
+
+Compile em Release para medir desempenho:
+
+```sh
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc
+cmake --build build-release --parallel
+./build-release/benchmark/simulador_benchmark --comparar
+```
+
+O padrão é uma arena de 256 MiB, ambos os padrões de acesso, 7 repetições,
+64 passadas por amostra e semente 42. O executável usa o gerenciador e o
+First Fit para obter o bloco. A comparação só é exibida após validar o
+mapeamento e a equivalência da carga nos dois modos.
+
+Use `--normal` ou `--huge` para rodar uma condição isolada e `--ajuda` para
+ver as opções. Consulte a [metodologia de benchmark](docs/benchmark.md)
+para ajustar a carga, interpretar os resultados e preparar o pool HugeTLB em
+Linux. Com o pool vazio, a tentativa HugeTLB produz diagnóstico explícito.
+Nesse caso ainda é possível medir o modo normal, e a comparação sai com
+status 3.
