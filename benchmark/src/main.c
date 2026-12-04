@@ -6,7 +6,7 @@ static void uso(FILE *saida)
 {
     fputs("uso: simulador_benchmark [--comparar|--normal|--huge]\n"
           "       [--size-mib N] [--repetitions N] [--passes N] [--seed N]\n"
-          "       [--padrao ambos|sequencial|aleatorio] [--ajuda|--help]\n"
+          "       [--padrao ambos|sequencial|aleatorio] [--detalhes] [--ajuda|--help]\n"
           "Padrão: --comparar --size-mib 256 --repetitions 7 --passes 64\n"
           "        --seed 42 --padrao ambos\n", saida);
 }

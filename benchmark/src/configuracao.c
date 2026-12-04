@@ -70,6 +70,11 @@ EstadoArgumentos ler_configuracao(int argc, char *const argv[],
             continue;
         }
 
+        if (strcmp(arg, "--detalhes") == 0) {
+            cfg.detalhes = true;
+            continue;
+        }
+
         if (strcmp(arg, "--padrao") == 0) {
             if (++i == argc || !interpretar_padrao(argv[i], cfg.padroes)) {
                 *diagnostico = "use --padrao sequencial, aleatorio ou ambos";

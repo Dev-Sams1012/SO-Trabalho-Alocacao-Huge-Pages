@@ -239,13 +239,15 @@ static void imprimir_mapeamento(const MedicaoBackend *m)
 static bool relatar_backend(const ConfiguracaoBenchmark *cfg, const CargaBenchmark *carga,
                            MedicaoBackend *m, double *tempos)
 {
-    printf("\nBackend solicitado: %s | amostras válidas: %zu/%zu\n",
-           nome_backend(m->backend), m->quantidade, cfg->repeticoes);
-    imprimir_mapeamento(m);
-    for (size_t i = 0; i < m->quantidade; ++i) {
-        const Amostra *a = &m->amostras[i];
-        printf("  #%zu | init=%.6f ms | alloc=%.6f ms | primeiro toque=%.6f ms\n",
-               i + 1, a->arena_ms, a->alocacao_ms, a->toque_ms);
+    if (cfg->detalhes) {
+        printf("\nBackend solicitado: %s | amostras válidas: %zu/%zu\n",
+               nome_backend(m->backend), m->quantidade, cfg->repeticoes);
+        imprimir_mapeamento(m);
+        for (size_t i = 0; i < m->quantidade; ++i) {
+            const Amostra *a = &m->amostras[i];
+            printf("  #%zu | init=%.6f ms | alloc=%.6f ms | primeiro toque=%.6f ms\n",
+                   i + 1, a->arena_ms, a->alocacao_ms, a->toque_ms);
+        }
     }
     if (m->quantidade == 0)
         return false;
@@ -254,27 +256,28 @@ static bool relatar_backend(const ConfiguracaoBenchmark *cfg, const CargaBenchma
         if (!cfg->padroes[p])
             continue;
 
-        printf("  Acesso %s (ms):", nomes_padroes[p]);
-        for (size_t i = 0; i < m->quantidade; ++i) {
+        for (size_t i = 0; i < m->quantidade; ++i)
             tempos[i] = m->amostras[i].acessos_ms[p];
-            printf(" %.6f", tempos[i]);
-        }
-        putchar('\n');
         ResumoBenchmark *r = &m->tempos[p];
         if (!resumir_tempos(tempos, m->quantidade, r))
             return false;
-        printf("    Mediana: %.6f ms | mín: %.6f ms | máx: %.6f ms | %.2f ns/acesso\n",
-               r->mediana, r->minimo, r->maximo, r->mediana * 1000000.0 / carga->acessos);
-        printf("    Checksum: %" PRIu64 " (esperado e conferido em todas as amostras)\n",
-               m->amostras[0].leituras[p].checksum);
+
+        if (cfg->detalhes) {
+            printf("  Acesso %s (ms):", nomes_padroes[p]);
+            for (size_t i = 0; i < m->quantidade; ++i)
+                printf(" %.6f", m->amostras[i].acessos_ms[p]);
+            printf("\n    Mediana: %.6f ms | mín: %.6f ms | máx: %.6f ms | %.2f ns/acesso\n",
+                   r->mediana, r->minimo, r->maximo, r->mediana * 1000000.0 / carga->acessos);
+            printf("    Checksum: %" PRIu64 " (esperado e conferido em todas as amostras)\n",
+                   m->amostras[0].leituras[p].checksum);
+        }
     }
     return m->quantidade == cfg->repeticoes && !m->falhou;
 }
 
-static bool relatar_comparacao(const ConfiguracaoBenchmark *cfg, const CargaBenchmark *carga,
-                               const MedicaoBackend m[2])
+static bool verificar_comparacao(const ConfiguracaoBenchmark *cfg, const CargaBenchmark *carga,
+                                 const MedicaoBackend m[2], double ganhos[QUANTOS_PADROES])
 {
-    double speedups[QUANTOS_PADROES], ganhos[QUANTOS_PADROES];
     for (size_t p = 0; p < QUANTOS_PADROES; ++p) {
         if (!cfg->padroes[p])
             continue;
@@ -285,20 +288,57 @@ static bool relatar_comparacao(const ConfiguracaoBenchmark *cfg, const CargaBenc
                 !carga_validar(m[1].amostras[i].leituras[p], normal.acessos, normal.checksum))
                 return false;
         }
+        double speedup;
         if (!comparar_tempos(m[0].tempos[p].mediana, m[1].tempos[p].mediana,
-                             &speedups[p], &ganhos[p]))
+                             &speedup, &ganhos[p]))
             return false;
     }
-
-    puts("\nComparação verificada (medianas de acesso aquecido; checksums iguais)");
-    for (size_t p = 0; p < QUANTOS_PADROES; ++p) {
-        if (cfg->padroes[p]) {
-            printf("  %s | Tempo normal: %.6f ms | Tempo HugeTLB: %.6f ms | "
-                   "Speedup: %.4fx | Ganho: %+.2f%%\n", nomes_padroes[p],
-                   m[0].tempos[p].mediana, m[1].tempos[p].mediana, speedups[p], ganhos[p]);
-        }
-    }
     return true;
+}
+
+static void imprimir_resumo(const ConfiguracaoBenchmark *cfg, const MedicaoBackend m[2],
+                            size_t passo, bool comparacao_verificada,
+                            const double ganhos[QUANTOS_PADROES])
+{
+    static const char *const titulos[] = {"Sem Huge Pages", "Com Huge Pages"};
+    for (size_t i = 0; i < 2; ++i) {
+        if (!m[i].habilitado)
+            continue;
+        printf("%s: %zu/%zu amostras válidas", titulos[i], m[i].quantidade, cfg->repeticoes);
+        if (m[i].quantidade > 0)
+            printf(" | página verificada: %zu KiB", (i == 0 ? passo : 2 * MIB) / 1024);
+        puts(m[i].quantidade == 0 ? " | sem medição válida" : "");
+    }
+
+    puts("\nMediana das leituras após aquecimento (ms)");
+    printf("Padrão          ");
+    for (size_t i = 0; i < 2; ++i) {
+        if (m[i].habilitado)
+            printf(" | %16s", titulos[i]);
+    }
+    if (comparacao_verificada)
+        printf(" | %12s", "Ganho");
+    putchar('\n');
+
+    for (size_t p = 0; p < QUANTOS_PADROES; ++p) {
+        if (!cfg->padroes[p])
+            continue;
+        printf("%s", p == SEQUENCIAL ? "Sequencial      " : "Pseudoaleatório ");
+        for (size_t i = 0; i < 2; ++i) {
+            if (!m[i].habilitado)
+                continue;
+            double mediana = m[i].tempos[p].mediana;
+            if (mediana > 0)
+                printf(" | %16.6f", mediana);
+            else
+                printf(" | %16s", "-");
+        }
+        if (comparacao_verificada)
+            printf(" | %+11.2f%%", ganhos[p]);
+        putchar('\n');
+    }
+    if (comparacao_verificada)
+        puts("Ganho = redução no tempo com Huge Pages. Mesma carga e checksums verificados.");
 }
 
 int executar_benchmark(const ConfiguracaoBenchmark *cfg)
@@ -334,14 +374,17 @@ int executar_benchmark(const ConfiguracaoBenchmark *cfg)
         goto limpar;
     }
 
-    puts("=== Benchmark de alocação de memória ===");
-    struct utsname sistema;
-    if (uname(&sistema) == 0)
-        printf("Linux %s (%s) | afinidade de CPU: herdada\n", sistema.release, sistema.machine);
-    printf("Arena: %zu bytes | página-base/passo: %zu bytes | posições: %zu\n",
-           cfg->bytes, passo, carga.posicoes);
-    printf("Repetições: %zu | passadas: %zu | acessos por amostra: %zu | semente: %" PRIu64 "\n",
-           cfg->repeticoes, cfg->passadas, acessos, cfg->semente);
+    puts("Benchmark de acesso à memória");
+    printf("Arena: %zu MiB | %zu acessos por amostra | semente: %" PRIu64 "\n",
+           cfg->bytes / MIB, acessos, cfg->semente);
+    if (cfg->detalhes) {
+        struct utsname sistema;
+        if (uname(&sistema) == 0)
+            printf("Linux %s (%s) | afinidade de CPU: herdada\n", sistema.release, sistema.machine);
+        printf("Passo: %zu bytes | posições: %zu | passadas: %zu\n",
+               passo, carga.posicoes, cfg->passadas);
+    }
+    putchar('\n');
 
     for (size_t i = 0; i < cfg->repeticoes; ++i) {
         size_t primeiro = i % 2;
@@ -356,14 +399,15 @@ int executar_benchmark(const ConfiguracaoBenchmark *cfg)
         if (m[i].habilitado && !relatar_backend(cfg, &carga, &m[i], tempos))
             completo = false;
     }
-    if (cfg->modo == COMPARAR) {
-        if (!completo || !relatar_comparacao(cfg, &carga, m)) {
-            puts("\nComparação incompleta: faltam medições verificadas e equivalentes dos dois backends.");
-            completo = false;
-        }
-    } else if (!completo) {
-        puts("\nExecução individual incompleta.");
-    }
+    double ganhos[QUANTOS_PADROES] = {0};
+    bool comparacao = cfg->modo == COMPARAR;
+    if (comparacao)
+        completo = completo && verificar_comparacao(cfg, &carga, m, ganhos);
+
+    imprimir_resumo(cfg, m, passo, comparacao && completo, ganhos);
+    if (!completo)
+        puts(comparacao ? "\nComparação incompleta: faltam medições equivalentes dos dois backends."
+                       : "\nExecução individual incompleta.");
     if (completo)
         codigo = BENCH_OK;
 

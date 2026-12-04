@@ -34,6 +34,7 @@ diretório.
 | `--passes N` | 64 passadas completas por amostra. Aumente para medições muito curtas. |
 | `--seed N` | 42. Inteiro decimal sem sinal de até 64 bits, inclusive zero. |
 | `--padrao ambos\|sequencial\|aleatorio` | Ambos por padrão. |
+| `--detalhes` | Exibe diagnósticos de mapeamento, amostras individuais e checksums. |
 | `--ajuda`, `--help` | Mostra o uso. |
 
 Códigos de saída: `0` indica medição solicitada concluída ou ajuda,
@@ -68,11 +69,14 @@ incluindo impossibilidade de confirmar o mapeamento ou divergência da carga.
    mede First Fit. O primeiro toque é registrado separadamente.
 
 A medição de acesso exclui preparação, aquecimento, inspeção da VMA,
-validação e impressão. O relatório mostra amostras, mediana, mínimo,
-máximo, nanossegundos por acesso e checksum. Speedup é a mediana normal
-dividida pela mediana HugeTLB. Ganho é a diferença entre as medianas como
-percentual da mediana normal. Ganho negativo significa que HugeTLB levou
-mais tempo nesse ensaio. Cache, prefetch, TLB, escalonamento e outros
+validação e impressão. O resumo apresenta o tamanho de página verificado,
+a contagem de amostras válidas e as medianas em milissegundos lado a lado.
+O ganho mostra a redução percentual em relação à mediana sem Huge Pages.
+Um valor negativo indica que HugeTLB levou mais tempo. Se um backend
+estiver indisponível, a tabela mantém a mediana disponível e omite o ganho.
+Use `--detalhes` para consultar os tempos individuais, mínimo, máximo,
+nanossegundos por acesso, evidência de `smaps` e checksum.
+Cache, prefetch, TLB, escalonamento e outros
 processos podem afetar os resultados. A afinidade de CPU é herdada do
 processo lançador.
 

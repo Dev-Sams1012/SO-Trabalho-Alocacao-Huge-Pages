@@ -18,6 +18,7 @@ typedef struct {
     uint64_t semente;
     bool padroes[QUANTOS_PADROES];
     ModoBenchmark modo;
+    bool detalhes;
 } ConfiguracaoBenchmark;
 
 typedef enum { ARGUMENTOS_OK, ARGUMENTOS_AJUDA, ARGUMENTOS_INVALIDOS } EstadoArgumentos;

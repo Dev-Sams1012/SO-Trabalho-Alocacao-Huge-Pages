@@ -68,10 +68,10 @@ a arena no prefixo.
 ```
 
 Mostre as medianas normal e HugeTLB para a mesma carga. A ordem sequencial
-e a pseudoaleatória acessam os mesmos offsets. Compare os checksums e a
-evidência de ambos os mapeamentos. O speedup é a razão normal/HugeTLB e um
-ganho negativo significa que HugeTLB foi mais lento nessa medição. Os tempos
-comparativos representam leituras após o primeiro toque e o aquecimento.
+e a pseudoaleatória acessam os mesmos offsets. Um ganho negativo indica
+que HugeTLB levou mais tempo. Os tempos representam leituras após o
+primeiro toque e o aquecimento. Use `--detalhes` para mostrar os checksums
+e a evidência de ambos os mapeamentos.
 
 No Codex o pool estava vazio e a condição HugeTLB retornou `ENOMEM`. É
 necessário colher os resultados comparativos na máquina habilitada da
