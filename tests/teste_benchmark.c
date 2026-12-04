@@ -13,16 +13,13 @@ static void testar_configuracao(void)
     const char *erro;
     assert(ler_configuracao(1, (char *[]){"bench"}, &cfg, &erro) == ARGUMENTOS_OK);
     assert(cfg.bytes == 256 * MIB && cfg.repeticoes == 7 && cfg.passadas == 64);
-    assert(cfg.semente == 42 && cfg.modo == COMPARAR);
-    assert(cfg.padroes[SEQUENCIAL] && cfg.padroes[ALEATORIO]);
+    assert(cfg.modo == COMPARAR);
 
     char *validos[] = {"bench", "--normal", "--size-mib", "1", "--repetitions", "3",
-                      "--seed", "18446744073709551615", "--passes", "4",
-                      "--padrao", "aleatorio"};
+                      "--passes", "4", "--detalhes"};
     assert(ler_configuracao(sizeof validos / sizeof validos[0], validos, &cfg, &erro) == ARGUMENTOS_OK);
     assert(cfg.modo == SOMENTE_NORMAL && cfg.bytes == MIB && cfg.repeticoes == 3);
-    assert(cfg.passadas == 4 && cfg.semente == UINT64_MAX);
-    assert(!cfg.padroes[SEQUENCIAL] && cfg.padroes[ALEATORIO]);
+    assert(cfg.passadas == 4 && cfg.detalhes);
 
     char *invalidos[][3] = {
         {"bench", "--size-mib", "0"},
@@ -33,15 +30,15 @@ static void testar_configuracao(void)
         {"bench", "--passes", "0"},
         {"bench", "--passes", "2abc"},
         {"bench", "--passes", "+2"},
-        {"bench", "--seed", "18446744073709551616"},
-        {"bench", "--padrao", "inexistente"},
+        {"bench", "--passes", "18446744073709551616"},
+        {"bench", "--padrao", "aleatorio"},
         {"bench", "--normal", "--huge"},
     };
     for (size_t i = 0; i < sizeof invalidos / sizeof invalidos[0]; ++i) {
         assert(ler_configuracao(3, invalidos[i], &cfg, &erro) == ARGUMENTOS_INVALIDOS);
         assert(erro);
     }
-    assert(ler_configuracao(2, (char *[]){"bench", "--seed"}, &cfg, &erro) == ARGUMENTOS_INVALIDOS);
+    assert(ler_configuracao(2, (char *[]){"bench", "--passes"}, &cfg, &erro) == ARGUMENTOS_INVALIDOS);
     assert(ler_configuracao(2, (char *[]){"bench", "--help"}, &cfg, &erro) == ARGUMENTOS_AJUDA);
     size_t acessos;
     assert(!contar_acessos(SIZE_MAX, 2, &acessos));
@@ -52,34 +49,10 @@ static void testar_configuracao(void)
 static void testar_carga(void)
 {
     enum { POSICOES = 64, PASSO = 32 };
-    ConfiguracaoBenchmark cfg = {.bytes = POSICOES * PASSO, .passadas = 3,
-        .semente = 42, .padroes = {true, true}};
-    CargaBenchmark a = {0}, b = {0};
-    assert(carga_preparar(&a, &cfg, PASSO));
-    assert(carga_preparar(&b, &cfg, PASSO));
-    assert(a.acessos == POSICOES * cfg.passadas && a.posicoes == POSICOES);
-    assert(a.checksum_esperado == b.checksum_esperado);
-    assert(memcmp(a.ordens[ALEATORIO], b.ordens[ALEATORIO], POSICOES * sizeof(size_t)) == 0);
-
-    bool visitados[POSICOES] = {false};
-    bool mudou_ordem = false;
-    for (size_t i = 0; i < POSICOES; ++i) {
-        assert(a.ordens[SEQUENCIAL][i] == i * PASSO);
-        size_t offset = a.ordens[ALEATORIO][i];
-        assert(offset < cfg.bytes && offset % PASSO == 0);
-        assert(!visitados[offset / PASSO]);
-        visitados[offset / PASSO] = true;
-        mudou_ordem |= offset != i * PASSO;
-    }
-    assert(mudou_ordem);
-    for (size_t i = 0; i < POSICOES; ++i)
-        assert(visitados[i]);
-
-    carga_limpar(&b);
-    cfg.semente = 0;
-    assert(carga_preparar(&b, &cfg, PASSO));
-    assert(memcmp(a.ordens[ALEATORIO], b.ordens[ALEATORIO], POSICOES * sizeof(size_t)) != 0);
-    assert(a.checksum_esperado == b.checksum_esperado);
+    ConfiguracaoBenchmark cfg = {.bytes = POSICOES * PASSO, .passadas = 3};
+    CargaBenchmark carga = {0};
+    assert(carga_preparar(&carga, &cfg, PASSO));
+    assert(carga.acessos == POSICOES * cfg.passadas && carga.posicoes == POSICOES);
 
     GerenciadorMemoria *memoria = memoria_criar();
     assert(memoria);
@@ -93,23 +66,18 @@ static void testar_carga(void)
     resultado_alocacao_limpar(&alocacao);
     assert(memoria_vista_dados(memoria, id, &dados, &tamanho) == MEM_OK);
     assert(tamanho == cfg.bytes);
-    carga_primeiro_toque(dados, &a);
-    for (size_t p = 0; p < QUANTOS_PADROES; ++p) {
-        ResultadoCarga resultado = carga_ler(dados, a.ordens[p], POSICOES, cfg.passadas);
-        assert(carga_validar(resultado, a.acessos, a.checksum_esperado));
-        assert(!carga_validar(resultado, a.acessos + 1, a.checksum_esperado));
-    }
+    carga_primeiro_toque(dados, &carga);
+    ResultadoCarga resultado = carga_ler(dados, &carga, cfg.passadas);
+    assert(carga_validar(resultado, carga.acessos, carga.checksum_esperado));
+    assert(!carga_validar(resultado, carga.acessos + 1, carga.checksum_esperado));
     unsigned char primeiro;
     assert(memoria_ler(memoria, id, 0, &primeiro, 1) == MEM_OK && primeiro == dados[0]);
     ++dados[0];
-    ResultadoCarga alterado = carga_ler(dados, a.ordens[ALEATORIO], POSICOES, cfg.passadas);
-    assert(!carga_validar(alterado, a.acessos, a.checksum_esperado));
+    ResultadoCarga alterado = carga_ler(dados, &carga, cfg.passadas);
+    assert(!carga_validar(alterado, carga.acessos, carga.checksum_esperado));
     assert(memoria_free_id(memoria, id) == MEM_OK);
     assert(memoria_vista_dados(memoria, id, &dados, &tamanho) == MEM_ID_INVALIDO);
     memoria_destruir(memoria);
-
-    carga_limpar(&a);
-    carga_limpar(&b);
 }
 
 static void testar_metricas(void)

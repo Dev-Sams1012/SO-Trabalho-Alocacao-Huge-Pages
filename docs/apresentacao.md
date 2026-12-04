@@ -64,11 +64,11 @@ a arena no prefixo.
 
 ```sh
 ./build-release/benchmark/simulador_benchmark --comparar \
-  --size-mib 256 --repetitions 7 --passes 64 --seed 42 --padrao ambos
+  --size-mib 256 --repetitions 7 --passes 64
 ```
 
-Mostre as medianas normal e HugeTLB para a mesma carga. A ordem sequencial
-e a pseudoaleatória acessam os mesmos offsets. Um ganho negativo indica
+Mostre o tempo mediano de leitura sequencial com e sem Huge Pages. Cada
+passada lê os mesmos endereços em ordem crescente nas duas configurações. Um ganho negativo indica
 que HugeTLB levou mais tempo. Os tempos representam leituras após o
 primeiro toque e o aquecimento. Use `--detalhes` para mostrar os checksums
 e a evidência de ambos os mapeamentos.

@@ -111,8 +111,8 @@ resultado apenas se o replay for bem-sucedido.
 ./build-release/benchmark/simulador_benchmark --comparar
 ```
 
-A configuração comparativa padrão usa uma arena de 256 MiB, ambos os padrões,
-7 amostras, 64 passadas e semente 42. Ela exige **128 páginas HugeTLB livres de
+A configuração comparativa padrão usa uma arena de 256 MiB, 7 amostras
+e 64 passadas de leitura sequencial. Ela exige **128 páginas HugeTLB livres de
 2 MiB**. O modo normal usa páginas-base com THP desabilitado. O diagnóstico
 da arena distingue capacidade lógica, comprimento mapeado e evidência em
 `smaps`. Não há fallback de HugeTLB para páginas convencionais. O retorno por

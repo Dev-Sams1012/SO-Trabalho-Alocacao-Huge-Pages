@@ -8,15 +8,12 @@
 
 #define MIB ((size_t)1024 * 1024)
 
-typedef enum { SEQUENCIAL, ALEATORIO, QUANTOS_PADROES } PadraoAcesso;
 typedef enum { COMPARAR, SOMENTE_NORMAL, SOMENTE_HUGE } ModoBenchmark;
 
 typedef struct {
     size_t bytes;
     size_t repeticoes;
     size_t passadas;
-    uint64_t semente;
-    bool padroes[QUANTOS_PADROES];
     ModoBenchmark modo;
     bool detalhes;
 } ConfiguracaoBenchmark;
@@ -31,7 +28,6 @@ typedef struct {
     size_t posicoes;
     size_t acessos;
     size_t passo;
-    size_t *ordens[QUANTOS_PADROES];
     uint64_t checksum_esperado;
 } CargaBenchmark;
 
@@ -40,12 +36,10 @@ typedef struct {
     uint64_t checksum;
 } ResultadoCarga;
 
-// A carga é inicialmente vazia. As ordens contêm offsets em bytes.
 bool carga_preparar(CargaBenchmark *carga, const ConfiguracaoBenchmark *cfg, size_t passo);
-void carga_limpar(CargaBenchmark *carga);
 void carga_primeiro_toque(unsigned char *dados, const CargaBenchmark *carga);
-ResultadoCarga carga_ler(const volatile unsigned char *dados, const size_t *ordem,
-                         size_t posicoes, size_t passadas);
+ResultadoCarga carga_ler(const volatile unsigned char *dados, const CargaBenchmark *carga,
+                         size_t passadas);
 bool carga_validar(ResultadoCarga resultado, size_t acessos, uint64_t checksum);
 
 typedef struct {

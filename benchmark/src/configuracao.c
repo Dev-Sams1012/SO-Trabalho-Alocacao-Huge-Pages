@@ -21,22 +21,6 @@ static bool ler_decimal(const char *texto, uint64_t *saida)
     return true;
 }
 
-static bool interpretar_padrao(const char *nome, bool padroes[QUANTOS_PADROES])
-{
-    if (strcmp(nome, "ambos") == 0) {
-        padroes[SEQUENCIAL] = padroes[ALEATORIO] = true;
-    } else if (strcmp(nome, "sequencial") == 0) {
-        padroes[SEQUENCIAL] = true;
-        padroes[ALEATORIO] = false;
-    } else if (strcmp(nome, "aleatorio") == 0) {
-        padroes[SEQUENCIAL] = false;
-        padroes[ALEATORIO] = true;
-    } else {
-        return false;
-    }
-    return true;
-}
-
 EstadoArgumentos ler_configuracao(int argc, char *const argv[],
                                   ConfiguracaoBenchmark *configuracao,
                                   const char **diagnostico)
@@ -45,8 +29,6 @@ EstadoArgumentos ler_configuracao(int argc, char *const argv[],
         .bytes = 256 * MIB,
         .repeticoes = 7,
         .passadas = 64,
-        .semente = 42,
-        .padroes = {true, true},
         .modo = COMPARAR,
     };
     bool backend_escolhido = false;
@@ -75,26 +57,17 @@ EstadoArgumentos ler_configuracao(int argc, char *const argv[],
             continue;
         }
 
-        if (strcmp(arg, "--padrao") == 0) {
-            if (++i == argc || !interpretar_padrao(argv[i], cfg.padroes)) {
-                *diagnostico = "use --padrao sequencial, aleatorio ou ambos";
-                return ARGUMENTOS_INVALIDOS;
-            }
-            continue;
-        }
-
         bool tamanho = strcmp(arg, "--size-mib") == 0;
         bool repeticoes = strcmp(arg, "--repetitions") == 0;
         bool passadas = strcmp(arg, "--passes") == 0;
-        bool semente = strcmp(arg, "--seed") == 0;
-        if (!tamanho && !repeticoes && !passadas && !semente) {
+        if (!tamanho && !repeticoes && !passadas) {
             *diagnostico = "argumento desconhecido";
             return ARGUMENTOS_INVALIDOS;
         }
 
         uint64_t valor;
         if (++i == argc || !ler_decimal(argv[i], &valor) ||
-            (!semente && (valor == 0 || valor > SIZE_MAX))) {
+            valor == 0 || valor > SIZE_MAX) {
             *diagnostico = "valor numérico inválido, zero ou fora do intervalo";
             return ARGUMENTOS_INVALIDOS;
         }
@@ -106,10 +79,8 @@ EstadoArgumentos ler_configuracao(int argc, char *const argv[],
             cfg.bytes = (size_t)valor * MIB;
         } else if (repeticoes) {
             cfg.repeticoes = (size_t)valor;
-        } else if (passadas) {
-            cfg.passadas = (size_t)valor;
         } else {
-            cfg.semente = valor;
+            cfg.passadas = (size_t)valor;
         }
     }
 

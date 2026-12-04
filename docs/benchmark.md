@@ -13,7 +13,7 @@ cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc
 cmake --build build-release --parallel
 
 ./build-release/benchmark/simulador_benchmark --comparar \
-  --size-mib 256 --repetitions 7 --passes 64 --seed 42 --padrao ambos
+  --size-mib 256 --repetitions 7 --passes 64
 
 ./build-release/benchmark/simulador_benchmark --normal --size-mib 256
 ./build-release/benchmark/simulador_benchmark --huge --size-mib 256
@@ -30,10 +30,8 @@ diretório.
 |---|---|
 | `--comparar`, `--normal`, `--huge` | Comparação por padrão, ou uma condição isolada. |
 | `--size-mib N` | 256 MiB. Deve ser positivo e alinhado à página-base. HugeTLB e comparação exigem também múltiplo de 2 MiB. |
-| `--repetitions N` | 7 amostras por backend e padrão. |
+| `--repetitions N` | 7 amostras por backend. |
 | `--passes N` | 64 passadas completas por amostra. Aumente para medições muito curtas. |
-| `--seed N` | 42. Inteiro decimal sem sinal de até 64 bits, inclusive zero. |
-| `--padrao ambos\|sequencial\|aleatorio` | Ambos por padrão. |
 | `--detalhes` | Exibe diagnósticos de mapeamento, amostras individuais e checksums. |
 | `--ajuda`, `--help` | Mostra o uso. |
 
@@ -43,10 +41,9 @@ incluindo impossibilidade de confirmar o mapeamento ou divergência da carga.
 
 ## Como a medição funciona
 
-1. O programa cria as ordens de acesso uma vez. A sequencial segue os
-   offsets crescentes. A pseudoaleatória usa Fisher–Yates com SplitMix64
-   para permutar exatamente os mesmos offsets. Ambas usam o mesmo laço
-   de leitura dos vetores de offsets.
+1. Cada passada lê um byte por página-base, em ordem crescente de
+   endereços. O passo é igual com e sem Huge Pages, por exemplo 4 KiB
+   em um sistema com páginas-base de 4 KiB.
 2. Para cada amostra, o programa cria um gerenciador e inicializa a arena
    solicitada. First Fit aloca um único bloco com a capacidade lógica total.
    O benchmark usa a vista emprestada do bloco e descarta a vista ao destruir
@@ -58,8 +55,8 @@ incluindo impossibilidade de confirmar o mapeamento ou divergência da carga.
    HugeTLB exige `ht` e `KernelPageSize` de 2 MiB. Os demais campos,
    incluindo `MMUPageSize` e a contabilização HugeTLB, são exibidos quando
    disponíveis.
-4. Antes da medição de cada padrão, uma passada aquece a mesma região naquele
-   padrão. `CLOCK_MONOTONIC` delimita o laço das passadas medidas. A carga lê
+4. Uma passada sequencial aquece a arena antes da medição.
+   `CLOCK_MONOTONIC` delimita o laço das passadas medidas. A carga lê
    por uma vista `volatile const unsigned char *` e acumula um checksum de
    64 bits. A quantidade de acessos é limitada para evitar overflow da soma.
    O resultado é conferido com o valor esperado fora da medição.

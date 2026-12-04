@@ -16,20 +16,10 @@ if(CASO STREQUAL "normal")
     RESULT_VARIABLE codigo OUTPUT_VARIABLE saida ERROR_VARIABLE erros)
   conferir_codigo(0)
   contem("${saida}" "Sem Huge Pages: 2/2 amostras válidas | página verificada:")
-  contem("${saida}" "Mediana das leituras após aquecimento (ms)")
+  contem("${saida}" "Leitura sequencial após aquecimento (mediana em ms)")
   contem("${saida}" "Sequencial")
-  contem("${saida}" "Pseudoaleatório")
-  if(saida MATCHES "Com Huge Pages|Ganho|VmFlags|Checksum:|primeiro toque=")
+  if(saida MATCHES "Pseudoaleatório|Com Huge Pages|Ganho|VmFlags|Checksum:|primeiro toque=")
     message(FATAL_ERROR "Resumo individual exibiu comparação ou detalhes")
-  endif()
-  execute_process(COMMAND "${BENCH}" --normal --size-mib 2 --repetitions 1
-                          --passes 2 --seed 0 --padrao aleatorio
-    RESULT_VARIABLE codigo OUTPUT_VARIABLE saida ERROR_VARIABLE erros)
-  conferir_codigo(0)
-  contem("${saida}" "semente: 0")
-  contem("${saida}" "Pseudoaleatório")
-  if(saida MATCHES "Sequencial")
-    message(FATAL_ERROR "Padrão não solicitado foi executado")
   endif()
   execute_process(COMMAND "${BENCH}" --normal --size-mib 2 --repetitions 2
                           --passes 4 --detalhes

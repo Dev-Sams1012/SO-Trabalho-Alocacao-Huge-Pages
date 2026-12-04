@@ -14,8 +14,8 @@ typedef struct {
     double arena_ms;
     double alocacao_ms;
     double toque_ms;
-    double acessos_ms[QUANTOS_PADROES];
-    ResultadoCarga leituras[QUANTOS_PADROES];
+    double acessos_ms;
+    ResultadoCarga leituras;
 } Amostra;
 
 typedef struct {
@@ -28,15 +28,13 @@ typedef struct {
     EvidenciaArena evidencia;
     Amostra *amostras;
     size_t quantidade;
-    ResumoBenchmark tempos[QUANTOS_PADROES];
+    ResumoBenchmark tempos;
 } MedicaoBackend;
 
 static const char *nome_backend(BackendArena backend)
 {
     return backend == ARENA_NORMAL ? "normal" : "HugeTLB";
 }
-
-static const char *const nomes_padroes[] = {"sequencial", "pseudoaleatório"};
 
 static bool tempo_agora(struct timespec *agora)
 {
@@ -70,13 +68,15 @@ static void diagnosticar_mapeamento(BackendArena backend, ErroMemoria erro,
         diagnostico.etapa == ARENA_ETAPA_MMAP &&
         (codigo == ENOMEM || codigo == EPERM || codigo == EACCES || codigo == ENOSYS);
 
-    if (huge_indisponivel)
-        fputs("HugeTLB indisponível: ", stderr);
-    fprintf(stderr, "backend %s, %s: erro do gerenciador %d",
-            nome_backend(backend), etapas[diagnostico.etapa], (int)erro);
-    if (codigo != 0)
-        fprintf(stderr, " (errno=%d: %s)", codigo, strerror(codigo));
-    fputc('\n', stderr);
+    const char *prefixo = huge_indisponivel ? "HugeTLB indisponível: " : "";
+    if (codigo != 0) {
+        fprintf(stderr, "%sbackend %s, %s: erro do gerenciador %d (errno=%d: %s)\n",
+                prefixo, nome_backend(backend), etapas[diagnostico.etapa], (int)erro,
+                codigo, strerror(codigo));
+    } else {
+        fprintf(stderr, "%sbackend %s, %s: erro do gerenciador %d\n",
+                prefixo, nome_backend(backend), etapas[diagnostico.etapa], (int)erro);
+    }
 }
 
 static bool verificar_mapeamento(const MedicaoBackend *m, size_t passo, size_t bytes)
@@ -102,31 +102,26 @@ static bool verificar_mapeamento(const MedicaoBackend *m, size_t passo, size_t b
 static bool medir_acessos(const ConfiguracaoBenchmark *cfg, const CargaBenchmark *carga,
                           const unsigned char *dados, Amostra *amostra)
 {
-    for (size_t p = 0; p < QUANTOS_PADROES; ++p) {
-        if (!cfg->padroes[p])
-            continue;
+    // Uma passada não cronometrada no mesma arena.
+    ResultadoCarga aquecimento = carga_ler(dados, carga, 1);
+    if (!carga_validar(aquecimento, carga->posicoes,
+                       carga->checksum_esperado / cfg->passadas)) {
+        fputs("Checksum ou número de acessos divergente no aquecimento.\n", stderr);
+        return false;
+    }
 
-        // Uma passada não cronometrada no mesmo padrão e na mesma arena.
-        ResultadoCarga aquecimento = carga_ler(dados, carga->ordens[p], carga->posicoes, 1);
-        if (!carga_validar(aquecimento, carga->posicoes,
-                           carga->checksum_esperado / cfg->passadas)) {
-            fputs("Checksum ou número de acessos divergente no aquecimento.\n", stderr);
-            return false;
-        }
+    struct timespec inicio;
+    if (!tempo_agora(&inicio))
+        return false;
+    amostra->leituras = carga_ler(dados, carga, cfg->passadas);
+    if (!tempo_decorrido(inicio, &amostra->acessos_ms) || amostra->acessos_ms <= 0) {
+        fputs("Amostra sem tempo válido. Aumente --passes.\n", stderr);
+        return false;
+    }
 
-        struct timespec inicio;
-        if (!tempo_agora(&inicio))
-            return false;
-        amostra->leituras[p] = carga_ler(dados, carga->ordens[p], carga->posicoes, cfg->passadas);
-        if (!tempo_decorrido(inicio, &amostra->acessos_ms[p]) || amostra->acessos_ms[p] <= 0) {
-            fputs("Amostra sem tempo válido. Aumente --passes.\n", stderr);
-            return false;
-        }
-
-        if (!carga_validar(amostra->leituras[p], carga->acessos, carga->checksum_esperado)) {
-            fputs("Checksum ou número de acessos divergente na amostra.\n", stderr);
-            return false;
-        }
+    if (!carga_validar(amostra->leituras, carga->acessos, carga->checksum_esperado)) {
+        fputs("Checksum ou número de acessos divergente na amostra.\n", stderr);
+        return false;
     }
     return true;
 }
@@ -252,53 +247,43 @@ static bool relatar_backend(const ConfiguracaoBenchmark *cfg, const CargaBenchma
     if (m->quantidade == 0)
         return false;
 
-    for (size_t p = 0; p < QUANTOS_PADROES; ++p) {
-        if (!cfg->padroes[p])
-            continue;
+    for (size_t i = 0; i < m->quantidade; ++i)
+        tempos[i] = m->amostras[i].acessos_ms;
+    ResumoBenchmark *r = &m->tempos;
+    if (!resumir_tempos(tempos, m->quantidade, r))
+        return false;
 
+    if (cfg->detalhes) {
+        printf("  Leitura sequencial (ms):");
         for (size_t i = 0; i < m->quantidade; ++i)
-            tempos[i] = m->amostras[i].acessos_ms[p];
-        ResumoBenchmark *r = &m->tempos[p];
-        if (!resumir_tempos(tempos, m->quantidade, r))
-            return false;
-
-        if (cfg->detalhes) {
-            printf("  Acesso %s (ms):", nomes_padroes[p]);
-            for (size_t i = 0; i < m->quantidade; ++i)
-                printf(" %.6f", m->amostras[i].acessos_ms[p]);
-            printf("\n    Mediana: %.6f ms | mín: %.6f ms | máx: %.6f ms | %.2f ns/acesso\n",
-                   r->mediana, r->minimo, r->maximo, r->mediana * 1000000.0 / carga->acessos);
-            printf("    Checksum: %" PRIu64 " (esperado e conferido em todas as amostras)\n",
-                   m->amostras[0].leituras[p].checksum);
-        }
+            printf(" %.6f", m->amostras[i].acessos_ms);
+        printf("\n    Mediana: %.6f ms | mín: %.6f ms | máx: %.6f ms | %.2f ns/acesso\n",
+               r->mediana, r->minimo, r->maximo, r->mediana * 1000000.0 / carga->acessos);
+        printf("    Checksum: %" PRIu64 " (esperado e conferido em todas as amostras)\n",
+               m->amostras[0].leituras.checksum);
     }
     return m->quantidade == cfg->repeticoes && !m->falhou;
 }
 
 static bool verificar_comparacao(const ConfiguracaoBenchmark *cfg, const CargaBenchmark *carga,
-                                 const MedicaoBackend m[2], double ganhos[QUANTOS_PADROES])
+                                 const MedicaoBackend m[2], double *ganho)
 {
-    for (size_t p = 0; p < QUANTOS_PADROES; ++p) {
-        if (!cfg->padroes[p])
-            continue;
-
-        for (size_t i = 0; i < cfg->repeticoes; ++i) {
-            ResultadoCarga normal = m[0].amostras[i].leituras[p];
-            if (!carga_validar(normal, carga->acessos, carga->checksum_esperado) ||
-                !carga_validar(m[1].amostras[i].leituras[p], normal.acessos, normal.checksum))
-                return false;
-        }
-        double speedup;
-        if (!comparar_tempos(m[0].tempos[p].mediana, m[1].tempos[p].mediana,
-                             &speedup, &ganhos[p]))
+    for (size_t i = 0; i < cfg->repeticoes; ++i) {
+        ResultadoCarga normal = m[0].amostras[i].leituras;
+        if (!carga_validar(normal, carga->acessos, carga->checksum_esperado) ||
+            !carga_validar(m[1].amostras[i].leituras, normal.acessos, normal.checksum))
             return false;
     }
+    double speedup;
+    if (!comparar_tempos(m[0].tempos.mediana, m[1].tempos.mediana,
+                         &speedup, ganho))
+        return false;
     return true;
 }
 
 static void imprimir_resumo(const ConfiguracaoBenchmark *cfg, const MedicaoBackend m[2],
                             size_t passo, bool comparacao_verificada,
-                            const double ganhos[QUANTOS_PADROES])
+                            double ganho)
 {
     static const char *const titulos[] = {"Sem Huge Pages", "Com Huge Pages"};
     for (size_t i = 0; i < 2; ++i) {
@@ -310,8 +295,8 @@ static void imprimir_resumo(const ConfiguracaoBenchmark *cfg, const MedicaoBacke
         puts(m[i].quantidade == 0 ? " | sem medição válida" : "");
     }
 
-    puts("\nMediana das leituras após aquecimento (ms)");
-    printf("Padrão          ");
+    puts("\nLeitura sequencial após aquecimento (mediana em ms)");
+    printf("Métrica         ");
     for (size_t i = 0; i < 2; ++i) {
         if (m[i].habilitado)
             printf(" | %16s", titulos[i]);
@@ -320,23 +305,19 @@ static void imprimir_resumo(const ConfiguracaoBenchmark *cfg, const MedicaoBacke
         printf(" | %12s", "Ganho");
     putchar('\n');
 
-    for (size_t p = 0; p < QUANTOS_PADROES; ++p) {
-        if (!cfg->padroes[p])
+    printf("Sequencial      ");
+    for (size_t i = 0; i < 2; ++i) {
+        if (!m[i].habilitado)
             continue;
-        printf("%s", p == SEQUENCIAL ? "Sequencial      " : "Pseudoaleatório ");
-        for (size_t i = 0; i < 2; ++i) {
-            if (!m[i].habilitado)
-                continue;
-            double mediana = m[i].tempos[p].mediana;
-            if (mediana > 0)
-                printf(" | %16.6f", mediana);
-            else
-                printf(" | %16s", "-");
-        }
-        if (comparacao_verificada)
-            printf(" | %+11.2f%%", ganhos[p]);
-        putchar('\n');
+        double mediana = m[i].tempos.mediana;
+        if (mediana > 0)
+            printf(" | %16.6f", mediana);
+        else
+            printf(" | %16s", "-");
     }
+    if (comparacao_verificada)
+        printf(" | %+11.2f%%", ganho);
+    putchar('\n');
     if (comparacao_verificada)
         puts("Ganho = redução no tempo com Huge Pages. Mesma carga e checksums verificados.");
 }
@@ -370,13 +351,12 @@ int executar_benchmark(const ConfiguracaoBenchmark *cfg)
     }
     if (!tempos || (m[0].habilitado && !m[0].amostras) || (m[1].habilitado && !m[1].amostras) ||
         !carga_preparar(&carga, cfg, passo)) {
-        fputs("Não foi possível preparar os vetores do benchmark.\n", stderr);
+        fputs("Não foi possível preparar a medição do benchmark.\n", stderr);
         goto limpar;
     }
 
     puts("Benchmark de acesso à memória");
-    printf("Arena: %zu MiB | %zu acessos por amostra | semente: %" PRIu64 "\n",
-           cfg->bytes / MIB, acessos, cfg->semente);
+    printf("Arena: %zu MiB | %zu acessos por amostra\n", cfg->bytes / MIB, acessos);
     if (cfg->detalhes) {
         struct utsname sistema;
         if (uname(&sistema) == 0)
@@ -399,12 +379,12 @@ int executar_benchmark(const ConfiguracaoBenchmark *cfg)
         if (m[i].habilitado && !relatar_backend(cfg, &carga, &m[i], tempos))
             completo = false;
     }
-    double ganhos[QUANTOS_PADROES] = {0};
+    double ganho = 0.0;
     bool comparacao = cfg->modo == COMPARAR;
     if (comparacao)
-        completo = completo && verificar_comparacao(cfg, &carga, m, ganhos);
+        completo = completo && verificar_comparacao(cfg, &carga, m, &ganho);
 
-    imprimir_resumo(cfg, m, passo, comparacao && completo, ganhos);
+    imprimir_resumo(cfg, m, passo, comparacao && completo, ganho);
     if (!completo)
         puts(comparacao ? "\nComparação incompleta: faltam medições equivalentes dos dois backends."
                        : "\nExecução individual incompleta.");
@@ -412,7 +392,6 @@ int executar_benchmark(const ConfiguracaoBenchmark *cfg)
         codigo = BENCH_OK;
 
 limpar:
-    carga_limpar(&carga);
     free(tempos);
     free(m[0].amostras);
     free(m[1].amostras);
