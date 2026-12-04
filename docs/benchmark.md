@@ -67,7 +67,7 @@ incluindo impossibilidade de confirmar o mapeamento ou divergência da carga.
 
 A medição de acesso exclui preparação, aquecimento, inspeção da VMA,
 validação e impressão. O resumo apresenta o tamanho de página verificado,
-a contagem de amostras válidas e as medianas em milissegundos lado a lado.
+o número de medições por modo e as medianas em milissegundos lado a lado.
 O ganho mostra a redução percentual em relação à mediana sem Huge Pages.
 Um valor negativo indica que HugeTLB levou mais tempo. Se um backend
 estiver indisponível, a tabela mantém a mediana disponível e omite o ganho.

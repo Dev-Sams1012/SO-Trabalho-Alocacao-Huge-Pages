@@ -286,40 +286,42 @@ static void imprimir_resumo(const ConfiguracaoBenchmark *cfg, const MedicaoBacke
                             double ganho)
 {
     static const char *const titulos[] = {"Sem Huge Pages", "Com Huge Pages"};
-    for (size_t i = 0; i < 2; ++i) {
-        if (!m[i].habilitado)
-            continue;
-        printf("%s: %zu/%zu amostras válidas", titulos[i], m[i].quantidade, cfg->repeticoes);
-        if (m[i].quantidade > 0)
-            printf(" | página verificada: %zu KiB", (i == 0 ? passo : 2 * MIB) / 1024);
-        puts(m[i].quantidade == 0 ? " | sem medição válida" : "");
-    }
-
-    puts("\nLeitura sequencial após aquecimento (mediana em ms)");
-    printf("Métrica         ");
+    printf("%21s", "");
     for (size_t i = 0; i < 2; ++i) {
         if (m[i].habilitado)
-            printf(" | %16s", titulos[i]);
+            printf(" %18s", titulos[i]);
     }
-    if (comparacao_verificada)
-        printf(" | %12s", "Ganho");
-    putchar('\n');
 
-    printf("Sequencial      ");
+    printf("\n%-22s", "Página confirmada");
     for (size_t i = 0; i < 2; ++i) {
         if (!m[i].habilitado)
             continue;
-        double mediana = m[i].tempos.mediana;
-        if (mediana > 0)
-            printf(" | %16.6f", mediana);
+        if (m[i].quantidade == 0)
+            printf(" %18s", "-");
+        else if (m[i].backend == ARENA_HUGETLB_2MB)
+            printf(" %18s", "2 MiB");
         else
-            printf(" | %16s", "-");
+            printf(" %14zu KiB", passo / 1024);
     }
-    if (comparacao_verificada)
-        printf(" | %+11.2f%%", ganho);
+
+    printf("\n%-21s", "Tempo mediano");
+    for (size_t i = 0; i < 2; ++i) {
+        if (!m[i].habilitado)
+            continue;
+        if (m[i].tempos.mediana > 0)
+            printf(" %15.6f ms", m[i].tempos.mediana);
+        else
+            printf(" %18s", "-");
+    }
     putchar('\n');
+
     if (comparacao_verificada)
-        puts("Ganho = redução no tempo com Huge Pages. Mesma carga e checksums verificados.");
+        printf("\nRedução no tempo com Huge Pages: %.2f%%\n", ganho);
+
+    for (size_t i = 0; i < 2; ++i) {
+        if (m[i].habilitado && m[i].quantidade < cfg->repeticoes)
+            printf("%s: %zu/%zu medições válidas\n", titulos[i], m[i].quantidade, cfg->repeticoes);
+    }
 }
 
 int executar_benchmark(const ConfiguracaoBenchmark *cfg)
@@ -355,8 +357,9 @@ int executar_benchmark(const ConfiguracaoBenchmark *cfg)
         goto limpar;
     }
 
-    puts("Benchmark de acesso à memória");
-    printf("Arena: %zu MiB | %zu acessos por amostra\n", cfg->bytes / MIB, acessos);
+    puts("Leitura sequencial");
+    printf("Arena: %zu MiB | %zu medições por modo | %zu leituras por medição\n",
+           cfg->bytes / MIB, cfg->repeticoes, acessos);
     if (cfg->detalhes) {
         struct utsname sistema;
         if (uname(&sistema) == 0)
