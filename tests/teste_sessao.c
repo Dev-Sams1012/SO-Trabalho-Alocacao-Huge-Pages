@@ -115,12 +115,6 @@ int main(int argc, char **argv)
     assert(sessao_avancar(sessao).codigo == SESSAO_LIMITE);
 
     d = sessao_voltar(sessao);
-    if (huge && huge_indisponivel(d)) {
-        verificar_defrag(sessao);
-        printf("HugeTLB sem reserva adicional para replay: errno=%d\n", d.arena.erro_sistema);
-        sessao_destruir(sessao);
-        return 77;
-    }
     assert(d.codigo == SESSAO_OK && sessao_visao(sessao).passo == 9);
     assert(sessao_visao(sessao).ultimo->detalhes.liberacao.id == 4);
     assert(sessao_visao(sessao).atual.blocos[0].inicio == 0);

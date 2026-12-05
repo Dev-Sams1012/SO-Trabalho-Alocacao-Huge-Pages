@@ -285,3 +285,80 @@ EstatisticasMemoria memoria_stats(const GerenciadorMemoria *memoria)
 {
     return calcular_estatisticas(memoria_estado(memoria));
 }
+
+struct MementoMemoria {
+    EstadoMemoria estado; // o vetor de blocos pertence ao memento
+    BackendArena backend;
+};
+
+MementoMemoria *memoria_salvar(const GerenciadorMemoria *memoria)
+{
+    MementoMemoria *memento = malloc(sizeof *memento);
+    if (!memento)
+        return NULL;
+
+    EstadoMemoria estado = memoria_estado(memoria);
+    BlocoMemoria *blocos = NULL;
+    if (estado.quantidade_blocos > 0) {
+        // A contagem veio de um vetor válido de BlocoMemoria.
+        size_t bytes = estado.quantidade_blocos * sizeof *blocos;
+        blocos = malloc(bytes);
+        if (!blocos) {
+            free(memento);
+            return NULL;
+        }
+        memcpy(blocos, estado.blocos, bytes);
+    }
+    estado.blocos = blocos;
+    *memento = (MementoMemoria){.estado = estado, .backend = memoria->arena.info.backend};
+    return memento;
+}
+
+void memento_destruir(MementoMemoria *memento)
+{
+    if (memento) {
+        free((void *)memento->estado.blocos);
+        free(memento);
+    }
+}
+
+EstadoMemoria memento_estado(const MementoMemoria *memento)
+{
+    return memento->estado;
+}
+
+ErroMemoria memoria_restaurar(GerenciadorMemoria *memoria, const MementoMemoria *memento,
+                             DiagnosticoArena *diagnostico)
+{
+    EstadoMemoria estado = memento->estado;
+    VetorBlocos blocos = {0};
+    ErroMemoria erro = MEM_OK;
+    if (estado.quantidade_blocos > 0) {
+        erro = reservar_blocos(&blocos, estado.quantidade_blocos);
+        if (erro != MEM_OK)
+            return erro;
+        memcpy(blocos.dados, estado.blocos, estado.quantidade_blocos * sizeof *blocos.dados);
+        blocos.comprimento = estado.quantidade_blocos;
+    }
+
+    // Só um init desfeito muda a capacidade e exige trocar o mapeamento.
+    if (estado.tamanho_total != memoria->arena.info.capacidade_logica) {
+        ArenaLinux candidata = {0};
+        if (estado.tamanho_total > 0)
+            erro = arena_abrir(estado.tamanho_total, memento->backend, &candidata, diagnostico);
+        if (erro == MEM_OK)
+            erro = arena_fechar(&memoria->arena, diagnostico);
+        if (erro != MEM_OK) {
+            free(blocos.dados);
+            (void)arena_fechar(&candidata, NULL);
+            return erro;
+        }
+        memoria->arena = candidata;
+    }
+
+    free(memoria->blocos.dados);
+    memoria->blocos = blocos;
+    memoria->proximo_id = estado.proximo_id;
+    memoria->ponteiro_next_fit = estado.ponteiro_next_fit;
+    return MEM_OK;
+}

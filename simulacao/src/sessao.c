@@ -11,8 +11,13 @@ typedef struct {
     Comando comando;
     char *texto;
     size_t linha;
-    ErroMemoria erro_executado;
 } PassoRoteiro;
+
+// Histórico: o estado antes do passo e o que o passo produziu.
+typedef struct {
+    MementoMemoria *antes;
+    ResultadoExecucao resultado;
+} RegistroPasso;
 
 typedef struct {
     PassoRoteiro *passos;
@@ -25,10 +30,9 @@ typedef struct {
 struct SessaoSimulacao {
     BackendArena backend;
     RoteiroSessao roteiro;
+    RegistroPasso *historico; // um registro por passo do roteiro
     size_t posicao;
     GerenciadorMemoria *memoria;
-    ResultadoExecucao ultimo;
-    EstadoMemoria anterior;
 };
 
 static char *copiar_texto(TrechoTexto texto)
@@ -114,11 +118,15 @@ static DiagnosticoSessao ler_roteiro(FILE *arquivo, RoteiroSessao *roteiro)
     return diagnostico;
 }
 
-static void limpar_ultimo(SessaoSimulacao *sessao)
+// Descarta os registros a partir de `destino`.
+static void descartar_historico(SessaoSimulacao *sessao, size_t destino)
 {
-    resultado_execucao_limpar(&sessao->ultimo);
-    free((void *)sessao->anterior.blocos);
-    sessao->anterior = (EstadoMemoria){0};
+    while (sessao->posicao > destino) {
+        RegistroPasso *registro = &sessao->historico[--sessao->posicao];
+        resultado_execucao_limpar(&registro->resultado);
+        memento_destruir(registro->antes);
+        *registro = (RegistroPasso){0};
+    }
 }
 
 SessaoSimulacao *sessao_criar(BackendArena backend)
@@ -139,7 +147,8 @@ SessaoSimulacao *sessao_criar(BackendArena backend)
 void sessao_destruir(SessaoSimulacao *sessao)
 {
     if (sessao) {
-        limpar_ultimo(sessao);
+        descartar_historico(sessao, 0);
+        free(sessao->historico);
         memoria_destruir(sessao->memoria);
         limpar_roteiro(&sessao->roteiro);
         free(sessao);
@@ -161,9 +170,11 @@ DiagnosticoSessao sessao_carregar(SessaoSimulacao *sessao, const char *caminho)
     if (fclose(arquivo) != 0 && diagnostico.codigo == SESSAO_OK)
         diagnostico.codigo = SESSAO_LEITURA;
 
+    RegistroPasso *historico = NULL;
     if (diagnostico.codigo == SESSAO_OK) {
         candidato.caminho = copiar_texto((TrechoTexto){caminho, strlen(caminho)});
-        if (!candidato.caminho)
+        historico = calloc(candidato.total ? candidato.total : 1, sizeof *historico);
+        if (!candidato.caminho || !historico)
             diagnostico.codigo = SESSAO_RECURSOS;
         else
             diagnostico = sessao_reiniciar(sessao);
@@ -171,27 +182,14 @@ DiagnosticoSessao sessao_carregar(SessaoSimulacao *sessao, const char *caminho)
 
     if (diagnostico.codigo == SESSAO_OK) {
         limpar_roteiro(&sessao->roteiro);
+        free(sessao->historico);
         sessao->roteiro = candidato;
+        sessao->historico = historico;
     } else {
         limpar_roteiro(&candidato);
+        free(historico);
     }
     return diagnostico;
-}
-
-static bool copiar_layout(EstadoMemoria origem, EstadoMemoria *copia)
-{
-    BlocoMemoria *blocos = NULL;
-    if (origem.quantidade_blocos > 0) {
-        // A contagem veio de um vetor válido de BlocoMemoria.
-        size_t bytes = origem.quantidade_blocos * sizeof *blocos;
-        blocos = malloc(bytes);
-        if (!blocos)
-            return false;
-        memcpy(blocos, origem.blocos, bytes);
-    }
-    *copia = origem;
-    copia->blocos = blocos;
-    return true;
 }
 
 static bool falha_infraestrutura(const ResultadoExecucao *r)
@@ -212,9 +210,10 @@ DiagnosticoSessao sessao_avancar(SessaoSimulacao *sessao)
     if (sessao->posicao == sessao->roteiro.total)
         return (DiagnosticoSessao){.codigo = SESSAO_LIMITE};
 
-    PassoRoteiro *passo = &sessao->roteiro.passos[sessao->posicao];
-    EstadoMemoria anterior;
-    if (!copiar_layout(memoria_estado(sessao->memoria), &anterior))
+    const PassoRoteiro *passo = &sessao->roteiro.passos[sessao->posicao];
+    // Snapshot antes de executar: é o que sessao_voltar vai restaurar.
+    MementoMemoria *antes = memoria_salvar(sessao->memoria);
+    if (!antes)
         return (DiagnosticoSessao){.codigo = SESSAO_RECURSOS, .linha = passo->linha};
 
     ResultadoExecucao resultado = executar_comando(sessao->memoria, passo->comando,
@@ -222,61 +221,37 @@ DiagnosticoSessao sessao_avancar(SessaoSimulacao *sessao)
     if (falha_infraestrutura(&resultado)) {
         DiagnosticoSessao erro = erro_execucao(passo, &resultado);
         resultado_execucao_limpar(&resultado);
-        free((void *)anterior.blocos);
+        memento_destruir(antes);
         return erro;
     }
 
-    limpar_ultimo(sessao);
-    sessao->ultimo = resultado;
-    sessao->anterior = anterior;
-    passo->erro_executado = resultado.erro;
-    ++sessao->posicao;
+    sessao->historico[sessao->posicao++] =
+        (RegistroPasso){.antes = antes, .resultado = resultado};
     return (DiagnosticoSessao){0};
 }
 
-static DiagnosticoSessao reconstruir(SessaoSimulacao *sessao, size_t destino)
+// Restaura o estado anterior ao passo `destino` sem reexecutar comandos.
+static DiagnosticoSessao restaurar(SessaoSimulacao *sessao, size_t destino)
 {
-    GerenciadorMemoria *candidato = memoria_criar();
-    if (!candidato)
-        return (DiagnosticoSessao){.codigo = SESSAO_RECURSOS};
+    DiagnosticoArena arena = {0};
+    ErroMemoria erro = memoria_restaurar(sessao->memoria, sessao->historico[destino].antes,
+                                         &arena);
+    if (erro != MEM_OK)
+        return (DiagnosticoSessao){
+            .codigo = erro == MEM_SEM_RECURSOS ? SESSAO_RECURSOS : SESSAO_EXECUCAO,
+            .linha = sessao->roteiro.passos[destino].linha,
+            .erro_memoria = erro, .arena = arena};
 
-    DiagnosticoSessao erro = {0};
-    EstadoMemoria anterior = {0};
-    ResultadoExecucao ultimo = {0};
-    for (size_t i = 0; i < destino; ++i) {
-        const PassoRoteiro *passo = &sessao->roteiro.passos[i];
-        if (i + 1 == destino && !copiar_layout(memoria_estado(candidato), &anterior)) {
-            erro = (DiagnosticoSessao){.codigo = SESSAO_RECURSOS, .linha = passo->linha};
-            break;
-        }
+    descartar_historico(sessao, destino);
 
-        ultimo = executar_comando(candidato, passo->comando, sessao->backend);
-        if (falha_infraestrutura(&ultimo)) {
-            erro = erro_execucao(passo, &ultimo);
-            break;
-        }
-        if (ultimo.erro != passo->erro_executado) {
-            erro = (DiagnosticoSessao){.codigo = SESSAO_REPLAY_DIVERGIU,
-                .linha = passo->linha, .erro_memoria = ultimo.erro};
-            break;
-        }
-        if (i + 1 < destino)
-            resultado_execucao_limpar(&ultimo);
+    // Consultas emprestam o vetor do gerenciador, que acabou de ser trocado.
+    if (destino > 0) {
+        ResultadoExecucao *r = &sessao->historico[destino - 1].resultado;
+        TipoComando tipo = r->comando.tipo;
+        if (r->erro == MEM_OK && (tipo == COMANDO_SHOW || tipo == COMANDO_STATS ||
+                                  tipo == COMANDO_BLOCOS))
+            r->detalhes.consulta.estado = memoria_estado(sessao->memoria);
     }
-
-    if (erro.codigo != SESSAO_OK) {
-        resultado_execucao_limpar(&ultimo);
-        free((void *)anterior.blocos);
-        memoria_destruir(candidato);
-        return erro;
-    }
-
-    limpar_ultimo(sessao);
-    memoria_destruir(sessao->memoria);
-    sessao->memoria = candidato;
-    sessao->anterior = anterior;
-    sessao->ultimo = ultimo;
-    sessao->posicao = destino;
     return (DiagnosticoSessao){0};
 }
 
@@ -284,14 +259,14 @@ DiagnosticoSessao sessao_voltar(SessaoSimulacao *sessao)
 {
     if (sessao->posicao == 0)
         return (DiagnosticoSessao){.codigo = SESSAO_LIMITE};
-    return reconstruir(sessao, sessao->posicao - 1);
+    return restaurar(sessao, sessao->posicao - 1);
 }
 
 DiagnosticoSessao sessao_reiniciar(SessaoSimulacao *sessao)
 {
     if (sessao->posicao == 0)
         return (DiagnosticoSessao){0};
-    return reconstruir(sessao, 0);
+    return restaurar(sessao, 0);
 }
 
 VisaoSessao sessao_visao(const SessaoSimulacao *sessao)
@@ -299,14 +274,16 @@ VisaoSessao sessao_visao(const SessaoSimulacao *sessao)
     size_t posicao = sessao->posicao;
     const RoteiroSessao *roteiro = &sessao->roteiro;
     const PassoRoteiro *atual = posicao > 0 ? &roteiro->passos[posicao - 1] : NULL;
+    const RegistroPasso *registro = atual ? &sessao->historico[posicao - 1] : NULL;
     return (VisaoSessao){
         .backend = sessao->backend, .caminho = roteiro->caminho,
         .passo = posicao, .total = roteiro->total,
         .comando_atual = atual ? atual->texto : NULL,
         .linha_atual = atual ? atual->linha : 0,
         .proximo_comando = posicao < roteiro->total ? roteiro->passos[posicao].texto : NULL,
-        .ultimo = atual ? &sessao->ultimo : NULL,
-        .atual = memoria_estado(sessao->memoria), .anterior = sessao->anterior,
+        .ultimo = registro ? &registro->resultado : NULL,
+        .atual = memoria_estado(sessao->memoria),
+        .anterior = registro ? memento_estado(registro->antes) : (EstadoMemoria){0},
         .estatisticas = memoria_stats(sessao->memoria),
         .usa_next_fit = roteiro->usa_next_fit,
     };

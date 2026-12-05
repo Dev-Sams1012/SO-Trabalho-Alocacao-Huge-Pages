@@ -68,7 +68,6 @@ void visual_diagnostico(FILE *saida, DiagnosticoSessao diagnostico, BackendArena
         break;
     }
     case SESSAO_RECURSOS: fputs("faltaram recursos; sessão preservada.\n", saida); break;
-    case SESSAO_REPLAY_DIVERGIU: fputs("replay divergiu; sessão preservada.\n", saida); break;
     case SESSAO_EXECUCAO: {
         ResultadoExecucao erro = {.erro = diagnostico.erro_memoria, .backend_solicitado = backend,
                                   .diagnostico_arena = diagnostico.arena};

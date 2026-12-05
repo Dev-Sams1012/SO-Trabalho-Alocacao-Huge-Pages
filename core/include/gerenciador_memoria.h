@@ -78,4 +78,18 @@ ErroMemoria memoria_free_addr(GerenciadorMemoria *memoria, size_t endereco);
 EstadoMemoria memoria_estado(const GerenciadorMemoria *memoria);
 EstatisticasMemoria memoria_stats(const GerenciadorMemoria *memoria);
 
+// Memento: cópia dos metadados (blocos, próximo ID e ponteiro do Next Fit).
+// O conteúdo dos bytes da arena não é guardado.
+typedef struct MementoMemoria MementoMemoria;
+
+// Retorna NULL se não houver recursos. destruir aceita NULL.
+MementoMemoria *memoria_salvar(const GerenciadorMemoria *memoria);
+void memento_destruir(MementoMemoria *memento);
+// Vista emprestada, válida enquanto o memento existir.
+EstadoMemoria memento_estado(const MementoMemoria *memento);
+// Mantém o mapeamento quando a capacidade é a mesma; senão abre ou fecha a
+// arena. Em caso de falha preserva o estado atual.
+ErroMemoria memoria_restaurar(GerenciadorMemoria *memoria, const MementoMemoria *memento,
+                             DiagnosticoArena *diagnostico);
+
 #endif

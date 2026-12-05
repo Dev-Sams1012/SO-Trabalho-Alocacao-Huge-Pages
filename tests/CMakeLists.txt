@@ -59,19 +59,18 @@ set_tests_properties(benchmark_hugetlb_real PROPERTIES
 
 add_executable(teste_sessao teste_sessao.c)
 target_link_libraries(teste_sessao PRIVATE sessao)
-add_test(NAME sessao_replay
+add_test(NAME sessao_historico
   COMMAND teste_sessao normal ${PROJECT_SOURCE_DIR}/scripts/apresentacao.cmd)
 add_test(NAME sessao_hugetlb_real
   COMMAND teste_sessao huge ${PROJECT_SOURCE_DIR}/scripts/apresentacao.cmd)
 set_tests_properties(sessao_hugetlb_real PROPERTIES SKIP_RETURN_CODE 77)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-  add_executable(teste_replay_falha teste_replay_falha.c)
-  target_link_libraries(teste_replay_falha PRIVATE sessao)
-  target_compile_definitions(teste_replay_falha PRIVATE _GNU_SOURCE)
-  target_link_options(teste_replay_falha PRIVATE -Wl,--wrap=mmap -Wl,--wrap=munmap)
-  add_test(NAME sessao_replay_falha
-    COMMAND teste_replay_falha ${PROJECT_SOURCE_DIR}/scripts/apresentacao.cmd)
+  add_executable(teste_restauracao_falha teste_restauracao_falha.c)
+  target_link_libraries(teste_restauracao_falha PRIVATE sessao)
+  target_compile_definitions(teste_restauracao_falha PRIVATE _GNU_SOURCE)
+  target_link_options(teste_restauracao_falha PRIVATE -Wl,--wrap=mmap -Wl,--wrap=munmap)
+  add_test(NAME sessao_restauracao_falha COMMAND teste_restauracao_falha)
 endif()
 
 if(BUILD_TUI)

@@ -66,24 +66,20 @@ conforme a referência. Comandos válidos que falham por domínio são
 registrados e exibidos. Falhas de recursos, mapeamento ou inconsistência
 interrompem o passo e preservam o estado anterior.
 
-## Sessão, replay e terminal
+## Sessão, histórico e terminal
 
 O roteiro possui os comandos tipados, os textos originais e suas linhas.
-Cada passo contado guarda o código de resultado para conferência no
-replay. A sessão retém somente o último resultado e a cópia dos metadados
-do layout imediatamente anterior para renderizar os destaques. Não há
-snapshot integral da arena a cada passo.
+Antes de cada passo, a sessão salva um memento com os blocos, o próximo ID e
+o ponteiro do Next Fit, e o guarda junto do resultado do passo, como no
+Memento da versão em C++.
 
-Para voltar, um gerenciador candidato reexecuta o prefixo até o destino
-com o mesmo backend. O histórico leve permite detectar falhas de domínio
-divergentes. Se o replay falhar, o candidato é destruído e a sessão ativa
-continua válida. O custo cresce com o número de passos reexecutados. Pode
-haver uma arena ativa e uma candidata simultaneamente, e um `init` dentro
-do replay ainda pode precisar preparar outra arena antes da troca. No
-modo HugeTLB, essas arenas simultâneas precisam de páginas adicionais.
-O replay é determinístico para os comandos do roteiro. Alterações de
-conteúdo feitas externamente não fazem parte do histórico. Os comandos
-textuais atuais não incluem escritas de conteúdo.
+Voltar restaura esse memento sem reexecutar comandos. Enquanto a capacidade
+não muda, o mapeamento atual é mantido. Desfazer um `init` com outra
+capacidade abre uma nova arena antes de fechar a atual, o que no modo
+HugeTLB exige páginas adicionais; se a abertura falhar, a sessão continua
+como estava. Reiniciar restaura o estado anterior ao primeiro passo. O
+histórico cresce com o número de passos e de blocos. O conteúdo dos bytes
+não faz parte do memento: os comandos textuais não escrevem conteúdo.
 
 [A TUI](../app/src/main.c) usa ANSI, `termios`, `poll` e
 `CLOCK_MONOTONIC`, numa única thread. A reprodução é temporizada, para

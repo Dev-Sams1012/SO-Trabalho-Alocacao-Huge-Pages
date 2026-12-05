@@ -103,8 +103,8 @@ O roteiro inteiro é validado antes de substituir a sessão. A TUI exibe
 mapa e estatísticas continuamente, então `show` e `stats` não contam passos.
 Uma falha de domínio conta como passo e preserva a memória. Falhas de
 infraestrutura, como falta de Huge Pages, pausam sem consumir o passo.
-Voltar reexecuta o prefixo do roteiro num gerenciador candidato e publica o
-resultado apenas se o replay for bem-sucedido.
+Voltar restaura o snapshot salvo antes do passo (Memento), sem reexecutar
+comandos.
 
 ## Benchmark e Huge Pages
 
@@ -118,7 +118,8 @@ e 64 passadas de leitura sequencial. Ela exige **128 páginas HugeTLB livres de
 2 MiB**. O modo normal usa páginas-base com THP desabilitado. O diagnóstico
 da arena distingue capacidade lógica, comprimento mapeado e evidência em
 `smaps`. Não há fallback de HugeTLB para páginas convencionais. O retorno por
-replay e a reinicialização podem exigir reservas adicionais temporárias.
+retorno que desfaz um `init` com outra capacidade pode exigir uma reserva
+adicional temporária.
 
 Em um host sem pool HugeTLB, o modo normal continua funcionando e a
 comparação incompleta retorna status 3. Veja como verificar o mapeamento,

@@ -56,9 +56,9 @@ printf 'init 64\nalloc 16 first\narena\n' | ./build-release/cli/simulador_cli --
 Compare o mesmo ID, offset e tamanho lógico. A capacidade solicitada é de
 64 bytes nos dois casos. O comprimento mapeado depende do backend. Confira
 `ht` e o tamanho de página em `smaps`. Para demonstrar também a navegação
-HugeTLB, use a TUI com `--huge`. Deixe reserva para duas arenas durante o
-replay deste roteiro, e capacidade adicional se o roteiro usado reinicializar
-a arena no prefixo.
+HugeTLB, use a TUI com `--huge`. Voltar mantém o mesmo mapeamento neste
+roteiro; reserva adicional só é necessária se o roteiro reinicializar a
+arena com outra capacidade.
 
 ## D. Meça os tempos
 
@@ -87,4 +87,4 @@ conferir as reservas de outros processos.
 
 Se pedirem o código, mostre [as estratégias](../alocadores/src/alocadores.c),
 [a arena](../arena/src/arena_linux.c), [a desfragmentação](../core/src/desfragmentacao.c),
-[o replay](../simulacao/src/sessao.c) e [a medição](../benchmark/src/experimento.c).
+[o histórico](../simulacao/src/sessao.c) e [a medição](../benchmark/src/experimento.c).
