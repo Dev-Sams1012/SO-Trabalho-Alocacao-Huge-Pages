@@ -33,7 +33,7 @@
   livres, mas o maior buraco tem 26 bytes. A falha conta como passo. Use
   `h` e depois `l` para reproduzir a mesma falha com os mesmos offsets.
 - Avance para Worst Fit. O próximo bloco recebe ID 4 e começa em @38.
-  Mostre os buracos examinados e o escolhido, na tabela anterior com `v`.
+  Mostre os buracos examinados e o escolhido, no mapa e na tabela anterior com `v`.
 - Nas liberações seguintes, observe a coalescência. No último passo,
   `defrag init` move o ID 1 de @0 para @48, contabiliza 16 bytes movidos,
   deixa 48 bytes livres no início e zera o cursor.

@@ -82,10 +82,11 @@ disso, apresenta um resumo e indica como paginar com `blocos <índice>`.
 ./build/app/simulador_tui --huge --intervalo-ms 800 scripts/apresentacao.cmd
 ```
 
-O caminho é opcional. A tecla `o` abre outro roteiro dentro da TUI. Use um
+A tela segue o layout da TUI do Trabalho 02: mapa em blocos coloridos,
+observações do passo, tabela, estatísticas e botões clicáveis. O caminho é opcional. A tecla `o` abre outro roteiro dentro da TUI. Use um
 terminal ANSI com pelo menos 80 colunas e 24 linhas para a demonstração.
-`NO_COLOR=1` desabilita as cores e preserva os símbolos. O intervalo padrão
-é 500 ms.
+`NO_COLOR=1` desabilita as cores e preserva os textos. O intervalo padrão
+é 1 s.
 
 | Tecla | Ação |
 |---|---|
@@ -94,8 +95,9 @@ terminal ANSI com pelo menos 80 colunas e 24 linhas para a demonstração.
 | `r` | Reinicia no passo zero e mantém roteiro e backend. |
 | `o` | Pede o caminho de outro roteiro. Enter carrega e Esc cancela. |
 | `v`, `[` e `]` | Alterna a tabela atual/anterior e navega pelas páginas. |
+| `i` | Muda o intervalo, em segundos (ex.: `0,5`). |
 | `?` | Mostra ou oculta a ajuda. |
-| `q` ou Ctrl+D | Encerra. |
+| `q`, Esc ou Ctrl+D | Encerra. |
 
 O roteiro inteiro é validado antes de substituir a sessão. A TUI exibe
 mapa e estatísticas continuamente, então `show` e `stats` não contam passos.

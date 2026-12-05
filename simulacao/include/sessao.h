@@ -31,6 +31,7 @@ typedef struct {
     EstadoMemoria atual;
     EstadoMemoria anterior;
     EstatisticasMemoria estatisticas;
+    bool usa_next_fit; // o roteiro tem algum alloc com Next Fit
 } VisaoSessao;
 
 SessaoSimulacao *sessao_criar(BackendArena backend);

@@ -11,7 +11,8 @@ static void desenhar(const SessaoSimulacao *sessao, bool antes, char *saida, siz
     FILE *arquivo = tmpfile();
     assert(arquivo);
     visual_desenhar(arquivo, sessao,
-                    (OpcoesVisuais){.colunas = 100, .linhas = 30, .mostrar_antes = antes});
+                    (OpcoesVisuais){.colunas = 100, .linhas = 45, .mostrar_antes = antes,
+                                    .intervalo_ms = 1000});
     assert(fseek(arquivo, 0, SEEK_SET) == 0);
     size_t n = fread(saida, 1, capacidade - 1, arquivo);
     assert(feof(arquivo) && !ferror(arquivo));
@@ -24,30 +25,31 @@ int main(int argc, char **argv)
     assert(argc == 2);
     SessaoSimulacao *sessao = sessao_criar(ARENA_NORMAL);
     assert(sessao && sessao_carregar(sessao, argv[1]).codigo == SESSAO_OK);
-    char saida[4096];
+    static char saida[32768];
     desenhar(sessao, false, saida, sizeof saida);
     assert(strstr(saida, "Arena ainda não inicializada"));
+    assert(strstr(saida, "Passo 0/10") && strstr(saida, "próximo: init 64"));
     assert(sessao_avancar(sessao).codigo == SESSAO_OK);
     desenhar(sessao, false, saida, sizeof saida);
-    assert(strstr(saida, "Depois  [....") && strstr(saida, "Uso 0.00%"));
+    assert(strstr(saida, "Estado atual") && strstr(saida, "0.00%"));
 
     for (size_t passo = 2; passo <= 10; ++passo) {
         assert(sessao_avancar(sessao).codigo == SESSAO_OK);
-        desenhar(sessao, passo == 7, saida, sizeof saida);
+        desenhar(sessao, false, saida, sizeof saida);
         if (passo == 6) {
-            assert(strstr(saida, "sem espaço contíguo para 28 bytes"));
-            assert(strstr(saida, "Estado da memória preservado"));
-            assert(strstr(saida, "Buracos 2 | Maior 26 B | Next Fit @38"));
+            assert(strstr(saida, "sem espaço contíguo"));
+            assert(strstr(saida, "a memória não foi alterada"));
         } else if (passo == 7) {
-            assert(strstr(saida, "Escolhido @38 | 2 examinado(s): @16 @38"));
-            assert(strstr(saida, "@16 +12B examinado (exame #1)"));
-            assert(strstr(saida, "@38 +26B escolhido (exame #2)"));
-            assert(strstr(saida, "Antes   [") && strchr(saida, '*'));
+            assert(strstr(saida, "2 buraco(s) examinado(s)"));
+            assert(strstr(saida, "Antes · busca Worst Fit"));
+            assert(strstr(saida, "Depois · bloco 4 alocado"));
+            desenhar(sessao, true, saida, sizeof saida);
+            assert(strstr(saida, "examinado (1º)") && strstr(saida, "escolhido (2º)"));
         } else if (passo == 9) {
-            assert(strstr(saida, "@16 +48B coalescido"));
+            assert(strstr(saida, "coalescência:") && strstr(saida, "coalescido"));
         } else if (passo == 10) {
-            assert(strstr(saida, "16 bytes deslocados") && strstr(saida, "Next Fit @0"));
-            assert(strstr(saida, "id=1 @48 +16B movido"));
+            assert(strstr(saida, "16 bytes deslocados"));
+            assert(strstr(saida, "movido (de @0)"));
         }
     }
 
@@ -59,15 +61,11 @@ int main(int argc, char **argv)
     assert(sessao_avancar(sessao).codigo == SESSAO_OK);
     assert(sessao_avancar(sessao).codigo == SESSAO_OK);
     desenhar(sessao, false, saida, sizeof saida);
-    assert(strstr(saida, "id=1 @0 +1B novo"));
-    assert(strstr(saida, "@1 +1048575B livre"));
+    assert(strstr(saida, "bloco 1 criado em @0 (+1)"));
+    assert(strstr(saida, "1048575 B") && strstr(saida, "Next Fit @1"));
     assert(sessao_avancar(sessao).codigo == SESSAO_OK);
     desenhar(sessao, false, saida, sizeof saida);
-    assert(strstr(saida, "Livre 0 B | Uso 100.00%"));
-    const char *mapa = strstr(saida, "Depois  [");
-    assert(mapa);
-    const char *fim = strchr(mapa, ']');
-    assert(fim && fim - mapa < 110);
+    assert(strstr(saida, "100.00%"));
     assert(remove("visual-grande.cmd") == 0);
 
     FILE *texto = tmpfile();

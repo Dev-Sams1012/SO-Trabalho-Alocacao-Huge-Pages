@@ -92,13 +92,13 @@ na saída e em interrupções tratadas, como SIGINT e SIGTERM. SIGTSTP encerra
 a interface de forma limpa. A interface não consegue restaurar o terminal
 após um sinal incontornável, como SIGKILL.
 
-[O renderizador](../app/src/visual.c) mapeia cada coluna a um offset da
-arena lógica e limita a barra a 96 colunas ou à largura disponível. Blocos
-pequenos podem ficar abaixo da resolução do mapa e continuam acessíveis
-na tabela paginada. Os mapas antes/depois e os símbolos de busca,
-escolha, alocação, liberação, coalescência e movimento usam os resultados
-reais do executor. A tabela anterior mostra a ordem completa de exame dos
-buracos por meio da paginação. `NO_COLOR` mantém os símbolos sem cores.
+[O renderizador](../app/src/visual.c) desenha numa grade de células e usa
+a paleta de 256 cores ANSI. Os blocos do mapa têm largura proporcional ao
+tamanho; quando há mais blocos que colunas, os menores são contados no
+título e continuam na tabela paginada. Os mapas antes/depois, as
+observações e os destaques usam os resultados reais do executor. Em telas
+baixas o mapa é compactado e `v` alterna entre antes e depois. O tamanho
+mínimo é 60x20. `NO_COLOR` remove as cores e mantém os textos.
 
 ## Benchmark
 

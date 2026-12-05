@@ -17,15 +17,18 @@ typedef struct {
     OpcoesVisuais visual;
     DiagnosticoSessao diagnostico;
     double ultimo_avanco;
-    int intervalo;
-    bool abrir_roteiro;
-    bool ajuda;
+    size_t linhas_tabela;
     bool sair;
     unsigned escape;
-    char caminho[4096];
+    char sequencia[32]; // parâmetros de uma sequência de escape (mouse)
+    size_t tamanho_sequencia;
+    char digitado[4096];
     size_t comprimento;
-    bool caminho_longo;
+    bool texto_longo;
+    char aviso[128];
 } Aplicacao;
+
+enum { INTERVALO_PADRAO_MS = 1000, INTERVALO_MINIMO_MS = 50, INTERVALO_MAXIMO_MS = 60000 };
 
 static volatile sig_atomic_t sinal_saida;
 static volatile sig_atomic_t redimensionar;
@@ -80,6 +83,7 @@ static bool medir_agora(double *agora)
 
 static void limpar_pagina(Aplicacao *app)
 {
+    app->aviso[0] = '\0';
     app->visual.pagina = 0;
     app->visual.mostrar_antes = false;
 }
@@ -105,59 +109,92 @@ static void mover_passo(Aplicacao *app, bool para_frente)
 static void redesenhar(Aplicacao *app)
 {
     atualizar_dimensoes(&app->visual);
+    app->visual.digitado = app->digitado;
+    app->visual.aviso = app->aviso[0] ? app->aviso : NULL;
+    app->visual.diagnostico = app->diagnostico;
+    // Sobrescreve a tela anterior a partir do topo, sem piscar.
     fputs("\033[H\033[2J", stdout);
-    visual_desenhar(stdout, app->sessao, app->visual);
-
-    if (app->ajuda) {
-        printf("\nIntervalo de reprodução: %d ms (configure com --intervalo-ms).\n"
-               "O passo manual pausa a reprodução. [/] paginam a tabela.\n"
-               "v alterna entre os blocos atuais e os do passo anterior.\n", app->intervalo);
-    }
-    if (app->abrir_roteiro) {
-        fputs("\nRoteiro (Enter confirma, Esc cancela): ", stdout);
-        visual_texto_seguro(stdout, app->caminho, app->visual.colunas);
-        if (app->caminho_longo)
-            fputs(" [caminho excede o limite; Esc cancela]", stdout);
-        fputc('\n', stdout);
-    }
-
-    visual_diagnostico(stdout, app->diagnostico, sessao_visao(app->sessao).backend);
+    app->linhas_tabela = visual_desenhar(stdout, app->sessao, app->visual);
     fflush(stdout);
 }
 
-static void digitar_caminho(Aplicacao *app, unsigned char tecla)
+static void abrir_campo(Aplicacao *app, ModoEntrada modo)
+{
+    app->visual.reproduzindo = false;
+    app->visual.entrada = modo;
+    app->visual.ajuda = false;
+    app->comprimento = 0;
+    app->texto_longo = false;
+    app->digitado[0] = '\0';
+    app->aviso[0] = '\0';
+    app->diagnostico = (DiagnosticoSessao){0};
+}
+
+// Aceita segundos com vírgula ou ponto ("0,5").
+static void definir_intervalo(Aplicacao *app)
+{
+    double segundos = 0, escala = 1;
+    bool fracao = false, digito = false, valido = true;
+    for (const char *p = app->digitado; *p && valido; ++p) {
+        if (*p >= '0' && *p <= '9') {
+            digito = true;
+            if (fracao)
+                segundos += (*p - '0') * (escala /= 10);
+            else
+                segundos = segundos * 10 + (*p - '0');
+        } else if ((*p == ',' || *p == '.') && !fracao) {
+            fracao = true;
+        } else if (*p != ' ') {
+            valido = false;
+        }
+    }
+    double ms = segundos * 1000 + 0.5;
+    if (!valido || !digito)
+        snprintf(app->aviso, sizeof app->aviso, "Erro: intervalo inválido (ex.: 0,5)");
+    else if (ms < INTERVALO_MINIMO_MS || ms >= INTERVALO_MAXIMO_MS + 1)
+        snprintf(app->aviso, sizeof app->aviso, "Erro: use um intervalo entre 0,05 e 60 s");
+    else
+        app->visual.intervalo_ms = (int)ms;
+}
+
+static void digitar(Aplicacao *app, unsigned char tecla)
 {
     if (tecla == 27 || tecla == 4) {
-        app->abrir_roteiro = false;
+        app->visual.entrada = ENTRADA_NENHUMA;
     } else if (tecla == '\n' || tecla == '\r') {
-        if (!app->caminho_longo && app->comprimento > 0) {
-            app->diagnostico = sessao_carregar(app->sessao, app->caminho);
+        if (app->texto_longo)
+            return;
+        if (app->visual.entrada == ENTRADA_INTERVALO) {
+            definir_intervalo(app);
+        } else if (app->comprimento > 0) {
+            app->diagnostico = sessao_carregar(app->sessao, app->digitado);
             if (app->diagnostico.codigo == SESSAO_OK)
                 limpar_pagina(app);
         }
-        if (!app->caminho_longo)
-            app->abrir_roteiro = false;
+        app->visual.entrada = ENTRADA_NENHUMA;
     } else if (tecla == 127 || tecla == '\b') {
         if (app->comprimento > 0) {
             // Apaga o último caractere UTF-8, mesmo quando ocupa vários bytes.
             while (--app->comprimento > 0 &&
-                   ((unsigned char)app->caminho[app->comprimento] & 0xc0) == 0x80) {}
-            app->caminho[app->comprimento] = '\0';
+                   ((unsigned char)app->digitado[app->comprimento] & 0xc0) == 0x80) {}
+            app->digitado[app->comprimento] = '\0';
         }
-        app->caminho_longo = false;
+        app->texto_longo = false;
+        app->aviso[0] = '\0';
     } else if (tecla >= 32) {
-        if (app->comprimento + 1 < sizeof app->caminho) {
-            app->caminho[app->comprimento++] = (char)tecla;
-            app->caminho[app->comprimento] = '\0';
+        if (app->comprimento + 1 < sizeof app->digitado) {
+            app->digitado[app->comprimento++] = (char)tecla;
+            app->digitado[app->comprimento] = '\0';
         } else {
-            app->caminho_longo = true;
+            app->texto_longo = true;
+            snprintf(app->aviso, sizeof app->aviso, "texto excede o limite; Esc cancela");
         }
     }
 }
 
 static void paginar(Aplicacao *app, bool proxima)
 {
-    size_t n = visual_linhas_tabela(app->visual.linhas);
+    size_t n = app->linhas_tabela ? app->linhas_tabela : 1;
     if (!proxima) {
         app->visual.pagina = app->visual.pagina > n ? app->visual.pagina - n : 0;
         return;
@@ -173,6 +210,7 @@ static void tecla_controle(Aplicacao *app, unsigned char tecla, double agora)
 {
     switch (tecla) {
     case 4:
+    case 27:
     case 'q':
         app->sair = true;
         break;
@@ -190,7 +228,11 @@ static void tecla_controle(Aplicacao *app, unsigned char tecla, double agora)
     case 'p':
     case ' ': {
         VisaoSessao v = sessao_visao(app->sessao);
+        app->aviso[0] = '\0';
         app->visual.reproduzindo = !app->visual.reproduzindo && v.passo < v.total;
+        if (!app->visual.reproduzindo && v.passo == v.total)
+            snprintf(app->aviso, sizeof app->aviso, "%s",
+                     v.total ? "Roteiro concluído: reinicie (r)" : "Abra um roteiro (o)");
         app->ultimo_avanco = agora;
         break;
     }
@@ -200,29 +242,54 @@ static void tecla_controle(Aplicacao *app, unsigned char tecla, double agora)
         break;
     case '[': paginar(app, false); break;
     case ']': paginar(app, true); break;
-    case '?': app->ajuda = !app->ajuda; break;
-    case 'o':
-        app->visual.reproduzindo = false;
-        app->abrir_roteiro = true;
-        app->comprimento = 0;
-        app->caminho_longo = false;
-        app->caminho[0] = '\0';
-        app->diagnostico = (DiagnosticoSessao){0};
-        break;
+    case '?': app->visual.ajuda = !app->visual.ajuda; break;
+    case 'i': abrir_campo(app, ENTRADA_INTERVALO); break;
+    case 'o': abrir_campo(app, ENTRADA_CAMINHO); break;
     default:
         break;
     }
 }
 
+// Clique do mouse no formato SGR: "botão;coluna;linha".
+static void clique(Aplicacao *app, double agora)
+{
+    unsigned botao, coluna, linha;
+    if (sscanf(app->sequencia, "<%u;%u;%u", &botao, &coluna, &linha) != 3 ||
+        botao != 0 || !coluna || !linha)
+        return;
+    static const char teclas[] = {
+        [BOTAO_VOLTAR] = 'h', [BOTAO_AVANCAR] = 'l', [BOTAO_REPRODUZIR] = 'p',
+        [BOTAO_REINICIAR] = 'r', [BOTAO_INTERVALO] = 'i', [BOTAO_ABRIR] = 'o'
+    };
+    Botao alvo = visual_botao_em(app->visual, coluna - 1, linha - 1);
+    if (alvo != BOTAO_NENHUM) {
+        app->visual.entrada = ENTRADA_NENHUMA;
+        tecla_controle(app, (unsigned char)teclas[alvo], agora);
+    }
+}
+
+static void tecla_simples(Aplicacao *app, unsigned char byte, double agora)
+{
+    if (app->visual.entrada != ENTRADA_NENHUMA)
+        digitar(app, byte);
+    else
+        tecla_controle(app, byte, agora);
+}
+
 static void tecla(Aplicacao *app, unsigned char byte, double agora)
 {
-    if (app->abrir_roteiro) {
-        digitar_caminho(app, byte);
-        return;
-    }
     if (app->escape == 2) {
+        // Acumula os parâmetros até o byte final da sequência.
+        if (byte < 0x40 || byte > 0x7e) {
+            if (app->tamanho_sequencia + 1 < sizeof app->sequencia)
+                app->sequencia[app->tamanho_sequencia++] = (char)byte;
+            return;
+        }
         app->escape = 0;
-        if (byte == 'C' || byte == 'D')
+        app->sequencia[app->tamanho_sequencia] = '\0';
+        if (byte == 'M' && app->sequencia[0] == '<')
+            clique(app, agora);
+        else if ((byte == 'C' || byte == 'D') && app->visual.entrada == ENTRADA_NENHUMA)
             tecla_controle(app, byte == 'C' ? 'l' : 'h', agora);
         return;
     }
@@ -230,13 +297,15 @@ static void tecla(Aplicacao *app, unsigned char byte, double agora)
         app->escape = 0;
         if (byte == '[' || byte == 'O') {
             app->escape = 2;
+            app->tamanho_sequencia = 0;
             return;
         }
+        tecla_simples(app, 27, agora);
     }
     if (byte == 27)
         app->escape = 1;
     else
-        tecla_controle(app, byte, agora);
+        tecla_simples(app, byte, agora);
 }
 
 static int laco_terminal(Aplicacao *app)
@@ -256,7 +325,7 @@ static int laco_terminal(Aplicacao *app)
             return EXIT_FAILURE;
         int espera = 250; // Limite para perceber sinais entre a checagem e poll.
         if (app->visual.reproduzindo) {
-            double restante = app->intervalo - (agora - app->ultimo_avanco);
+            double restante = app->visual.intervalo_ms - (agora - app->ultimo_avanco);
             if (restante <= 0) {
                 mover_passo(app, true);
                 // Agenda a partir do fim do passo, sem disparar uma fila
@@ -270,12 +339,22 @@ static int laco_terminal(Aplicacao *app)
                 espera = (int)restante + 1;
         }
 
+        if (app->escape == 1 && espera > 50)
+            espera = 50;
+
         struct pollfd fd = {.fd = STDIN_FILENO, .events = POLLIN};
         int pronta = poll(&fd, 1, espera);
         if (pronta < 0) {
             if (errno == EINTR)
                 continue;
             return EXIT_FAILURE;
+        }
+        // Um ESC sozinho (sem o resto de uma sequência) é a tecla Esc.
+        if (pronta == 0 && app->escape == 1) {
+            app->escape = 0;
+            tecla_simples(app, 27, agora);
+            atualizar = true;
+            continue;
         }
         if (fd.revents & (POLLERR | POLLNVAL))
             return EXIT_FAILURE;
@@ -321,7 +400,7 @@ int main(int argc, char **argv)
 {
     const char *caminho = NULL;
     BackendArena backend = ARENA_NORMAL;
-    Aplicacao app = {.intervalo = 500};
+    Aplicacao app = {.visual = {.intervalo_ms = INTERVALO_PADRAO_MS}};
     bool aceitar_opcoes = true;
     bool backend_escolhido = false;
     for (int i = 1; i < argc; ++i) {
@@ -336,7 +415,7 @@ int main(int argc, char **argv)
             backend = strcmp(arg, "--huge") == 0 ? ARENA_HUGETLB_2MB : ARENA_NORMAL;
             backend_escolhido = true;
         } else if (aceitar_opcoes && strcmp(arg, "--intervalo-ms") == 0) {
-            if (++i == argc || !intervalo_valido(argv[i], &app.intervalo)) {
+            if (++i == argc || !intervalo_valido(argv[i], &app.visual.intervalo_ms)) {
                 uso(stderr);
                 return EXIT_FAILURE;
             }
@@ -379,13 +458,13 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
-    fputs("\033[?1049h\033[?25l", stdout);
+    fputs("\033[?1049h\033[?25l\033[?1000h\033[?1006h", stdout);
     int codigo = laco_terminal(&app);
     int restaurado;
     do {
         restaurado = tcsetattr(STDIN_FILENO, TCSANOW, &original);
     } while (restaurado != 0 && errno == EINTR);
-    fputs("\033[?25h\033[?1049l", stdout);
+    fputs("\033[?1006l\033[?1000l\033[?25h\033[?1049l", stdout);
     fflush(stdout);
 
     sessao_destruir(app.sessao);

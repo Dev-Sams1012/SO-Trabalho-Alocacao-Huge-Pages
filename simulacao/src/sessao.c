@@ -19,6 +19,7 @@ typedef struct {
     size_t total;
     size_t capacidade;
     char *caminho;
+    bool usa_next_fit;
 } RoteiroSessao;
 
 struct SessaoSimulacao {
@@ -73,6 +74,8 @@ static bool registrar_passo(RoteiroSessao *roteiro, Comando comando, TrechoTexto
     char *copia = copiar_texto(texto);
     if (!copia)
         return false;
+    if (comando.tipo == COMANDO_ALLOC && comando.dados.alocacao.algoritmo == FIT_NEXT)
+        roteiro->usa_next_fit = true;
     roteiro->passos[roteiro->total++] = (PassoRoteiro){.comando = comando, .texto = copia,
                                                       .linha = linha};
     return true;
@@ -305,6 +308,7 @@ VisaoSessao sessao_visao(const SessaoSimulacao *sessao)
         .ultimo = atual ? &sessao->ultimo : NULL,
         .atual = memoria_estado(sessao->memoria), .anterior = sessao->anterior,
         .estatisticas = memoria_stats(sessao->memoria),
+        .usa_next_fit = roteiro->usa_next_fit,
     };
 }
 

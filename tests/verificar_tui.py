@@ -66,8 +66,8 @@ class Terminal:
 def verificar_huge(binario, roteiro):
     terminal = Terminal([binario, "--huge", roteiro])
     try:
-        terminal.esperar("HugeTLB 2 MiB")
         terminal.esperar("Passo 0/10")
+        terminal.esperar("HugeTLB 2 MiB")
         terminal.enviar(b"l")
         caso = terminal.esperar("Passo 1/10", "mmap falhou")
         if caso == 0:
@@ -92,40 +92,65 @@ def principal():
     argumentos = [binario, "--normal", "--intervalo-ms", "300", roteiro]
     terminal = Terminal(argumentos)
     try:
-        terminal.esperar("Passo 0/10 | pausado")
+        terminal.esperar("Passo 0/10")
+        terminal.esperar("PAUSADO")
         terminal.enviar(b"\x1b[C")
-        terminal.esperar("Passo 1/10 | pausado")
+        terminal.esperar("Passo 1/10")
         terminal.esperar("memória inicializada com 64 bytes")
+        terminal.esperar("PAUSADO")
         terminal.enviar(b"p")
-        terminal.esperar("Passo 2/10 | reproduzindo")
+        terminal.esperar("Passo 2/10")
+        terminal.esperar("REPRODUZINDO")
         terminal.enviar(b"p")
-        terminal.esperar("| pausado")
+        terminal.esperar("PAUSADO")
         terminal.enviar(b"\x1b[D")
-        terminal.esperar("Passo 1/10 | pausado")
+        terminal.esperar("Passo 1/10")
+        terminal.esperar("PAUSADO")
         terminal.enviar(b"o")
-        terminal.esperar("Roteiro (Enter confirma")
+        terminal.esperar("Caminho do roteiro (Enter confirma")
         terminal.enviar(b"arquivo-inexistente.cmd\n")
         terminal.esperar("não foi possível abrir um roteiro regular")
         terminal.enviar(b"r")
-        terminal.esperar("Passo 0/10 | pausado")
+        terminal.esperar("Passo 0/10")
+        terminal.esperar("PAUSADO")
         terminal.enviar(b"?")
-        terminal.esperar("Intervalo de reprodução: 300 ms")
+        terminal.esperar("Ajuda (? fecha)")
+        terminal.enviar(b"?")
+        # Intervalo editado na própria tela, em segundos.
+        terminal.enviar(b"i")
+        terminal.esperar("Intervalo em segundos")
+        terminal.enviar(b"0,2\n")
+        terminal.esperar("intervalo: 0,2 s")
+        # Clique no botão Avançar (linha 29, coluna 17 em 100x30).
+        terminal.enviar(b"\x1b[<0;17;29M")
+        terminal.esperar("Passo 1/10")
         dimensoes(terminal.slave, 10, 30)
         terminal.processo.send_signal(signal.SIGWINCH)
         terminal.esperar("Amplie o terminal")
         dimensoes(terminal.slave, 30, 100)
         terminal.processo.send_signal(signal.SIGWINCH)
         terminal.enviar(b"p")
-        terminal.esperar("Passo 10/10 | pausado")
+        terminal.esperar("Passo 10/10")
         terminal.esperar("16 bytes deslocados")
+        terminal.esperar("PAUSADO")
         terminal.enviar(b"q")
+        terminal.verificar_restauracao(0)
+    finally:
+        terminal.fechar()
+
+    # Esc sozinho encerra.
+    terminal = Terminal(argumentos)
+    try:
+        terminal.esperar("PAUSADO")
+        terminal.enviar(b"\x1b")
         terminal.verificar_restauracao(0)
     finally:
         terminal.fechar()
 
     terminal = Terminal(argumentos)
     try:
-        terminal.esperar("Passo 0/10 | pausado")
+        terminal.esperar("Passo 0/10")
+        terminal.esperar("PAUSADO")
         terminal.processo.send_signal(signal.SIGTERM)
         terminal.verificar_restauracao(128 + signal.SIGTERM)
     finally:
